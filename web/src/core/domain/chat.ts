@@ -1,6 +1,7 @@
 export type {
   ChatConfigUpdate,
   ChatMessage,
+  ChatMessageBlock,
   ContextUsage,
   ChatStreamEvent,
   ChatSummary,

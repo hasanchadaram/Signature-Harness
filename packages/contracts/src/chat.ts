@@ -20,6 +20,10 @@ export interface ExecutionStep {
   isError?: boolean;
 }
 
+export type ChatMessageBlock =
+  | { id: string; type: 'text'; content: string }
+  | { id: string; type: 'trace'; steps: ExecutionStep[] };
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -27,6 +31,7 @@ export interface ChatMessage {
   createdAt: string;
   status?: RunStatus;
   steps?: ExecutionStep[];
+  blocks?: ChatMessageBlock[];
   error?: string;
 }
 
@@ -109,7 +114,7 @@ export interface ContextUsage {
 export type ChatStreamEvent =
   | { type: 'run_started'; chatId: string; messageId: string; createdAt: string }
   | { type: 'step_updated'; chatId: string; messageId: string; step: ExecutionStep }
-  | { type: 'token_delta'; chatId: string; messageId: string; delta: string }
+  | { type: 'token_delta'; chatId: string; messageId: string; delta: string; blockId?: string }
   | { type: 'thinking_delta'; chatId: string; messageId: string; stepId: string; delta: string }
   | { type: 'status_updated'; chatId: string; key: string; text: string | undefined }
   | {
