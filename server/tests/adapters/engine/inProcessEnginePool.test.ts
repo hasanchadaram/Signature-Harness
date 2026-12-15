@@ -307,4 +307,40 @@ describe('InProcessEnginePool + InProcessEngineSession', () => {
       await pool.disposeAll();
     }
   });
+
+  it('emits session_shutdown to extensions when releasing or disposing a session', async () => {
+    const { config, rootDir, workspaceDir } = makeTempConfig();
+    const extPath = path.join(rootDir, 'shutdown-ext.ts');
+    const markerPath = path.join(rootDir, 'shutdown-reason.txt');
+
+    fs.writeFileSync(
+      extPath,
+      [
+        `import fs from "node:fs";`,
+        `export default function (pi) {`,
+        `  pi.on("session_shutdown", async (event) => {`,
+        `    fs.writeFileSync(${JSON.stringify(markerPath)}, String(event.reason), "utf8");`,
+        `  });`,
+        `}`,
+      ].join('\n'),
+      'utf8',
+    );
+
+    const pool = new InProcessEnginePool({
+      config,
+      getExtraExtensions: () => [extPath],
+      includeBuiltinExtensions: false,
+    });
+
+    try {
+      await pool.acquire({ chatId: 'chat-shutdown', cwd: workspaceDir });
+      expect(fs.existsSync(markerPath)).toBe(false);
+
+      await pool.releaseChat('chat-shutdown');
+      expect(fs.existsSync(markerPath)).toBe(true);
+      expect(fs.readFileSync(markerPath, 'utf8')).toBe('quit');
+    } finally {
+      await pool.disposeAll();
+    }
+  });
 });

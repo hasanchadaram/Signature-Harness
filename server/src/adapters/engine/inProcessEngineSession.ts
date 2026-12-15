@@ -219,6 +219,24 @@ export class InProcessEngineSession implements EngineSessionPort {
     this.uiHandler = null;
     this.unsubSession();
     this.listeners.clear();
+
+    if (this.session.extensionRunner.hasHandlers('session_shutdown')) {
+      let timer: NodeJS.Timeout | undefined;
+      try {
+        await Promise.race([
+          this.session.extensionRunner.emit({ type: 'session_shutdown', reason: 'quit' }),
+          new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, 3_000);
+            timer.unref();
+          }),
+        ]);
+      } catch {
+        // Ignore shutdown handler errors so synchronous session disposal always proceeds.
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
+
     try {
       this.session.dispose();
     } catch {
