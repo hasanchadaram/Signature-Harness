@@ -46,10 +46,10 @@ flowchart TD
 
 | Port / Interface | Primary Implementation | Responsibility |
 | --- | --- | --- |
-| `InferenceSchedulerPort` | `LocalInferenceScheduler` | Converts `ActiveModelCoordinatorPort.getActiveStatus()` into `EngineModelDescriptor` (`openai-completions`, normalized `/v1` base URL, `apiModelId` support for Basalt, vision/reasoning flags) and gates execution via `acquireInferenceSlot()`. |
+| `InferenceSchedulerPort` | `LocalInferenceScheduler` | Converts `ActiveModelCoordinatorPort.getActiveStatus()` into a Harness-owned `EngineModelDescriptor` (`openai-completions`, normalized `/v1` base URL, `apiModelId` support for Basalt, vision/reasoning flags — zero `@signature-harness/ai` dependency in `core/`) and gates execution via `acquireInferenceSlot()`. |
 | `RunManagerPort` (extends `BusyGuard`) | `RunManager` | Owns active run lifecycle (`startRun`, `finishRun`), bounded event replay buffer (`maxReplayEvents`), interactive UI prompt waiters (`waiting_for_input`), and hierarchical `parentRunId` -> child run cancellation (`cancelRun`, `cancelChatRun`, `cancelAll`). |
-| `EngineSessionPoolPort` & `EngineSessionPort` | `InProcessEnginePool`, `InProcessEngineSession`, `EngineTurnEventMapper` | Manages pooled `AgentSession` instances with LRU eviction, idle reaping, `ExtensionUIContext` dialog/status bridging, explicit `cwd` scoping, hot-swapped `syncModel()`, and throttled `AgentSessionEvent` -> `ChatStreamEvent` translation. |
-| `ServerExtensionModule` & `ModelRuntimeAdapter` | `ServerExtensionRegistry`, `ModelRuntimeRegistry` | Allows server feature modules and runtime adapters (`llama-cpp`, `basalt`) to compose cleanly against `FastifyInstance`, `WsServer`, `RuntimeEventBus`, and `EngineSessionPool`. |
+| `EngineSessionPoolPort` & `EngineSessionPort` | `InProcessEnginePool`, `InProcessEngineSession`, `EngineTurnEventMapper` | Manages pooled `AgentSession` instances with LRU eviction, idle reaping, `ExtensionUIContext` dialog/status bridging, explicit `cwd` scoping, hot-swapped `syncModel()`, and `runTurn()` encapsulating throttled `AgentSessionEvent` -> `ChatStreamEvent` translation inside `adapters/engine/` (zero `@signature-harness/engine` dependency in `core/` or `modules/`). |
+| `ServerExtensionModule`, `RouteRegistrar`/`WsCommandRegistrar` (`transportPort.ts`), `ModelRuntimeAdapter` & `ConfigInspectableRuntimeAdapter` (`runtimePort.ts`) | `ServerExtensionRegistry`, `ModelRuntimeRegistry` | Allows server feature modules and runtime adapters (`llama-cpp`, `basalt`, where `BasaltConfigInspectableAdapter` is segregated from `ModelRuntimeAdapter`) to compose cleanly against HTTP/WS transport registrars, `RuntimeEventBus`, and `EngineSessionPool`. |
 
 ## 4. Stripped Scope & Future Re-Enablement
 
