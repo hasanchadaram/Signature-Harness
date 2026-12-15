@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { ArrowDown } from 'lucide-react';
+import { useCallback } from 'react';
 import type { PiThinkingLevel } from '@/core/domain/pi';
+import { useAutoScroll } from '@/features/chat/hooks/useAutoScroll';
 import { useChatSession } from '@/features/chat/hooks/useChatSession';
 import { ChatComposer } from './ChatComposer';
 import { ChatControlBar } from './ChatControlBar';
@@ -43,42 +45,26 @@ export function ChatWorkspace({ activeRoute, onNavigate }: ChatWorkspaceProps) {
     dismissNotification,
   } = useChatSession(chatId, handleThreadCreated);
 
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const isPinnedToBottomRef = useRef(true);
-  const scrollRafRef = useRef<number | null>(null);
-
-  const handleScroll = useCallback(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    isPinnedToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-  }, []);
-
-  useEffect(() => {
-    isPinnedToBottomRef.current = true;
-  }, [chatId]);
-
   const lastMessage = thread?.messages[thread.messages.length - 1];
-
-  useEffect(() => {
-    if (!isPinnedToBottomRef.current) return;
-    if (scrollRafRef.current !== null) {
-      cancelAnimationFrame(scrollRafRef.current);
-    }
-    scrollRafRef.current = requestAnimationFrame(() => {
-      scrollRafRef.current = null;
-      const container = scrollRef.current;
-      if (!container || !isPinnedToBottomRef.current) return;
-      container.scrollTop = container.scrollHeight;
-    });
-  }, [thread?.messages.length, lastMessage?.content, lastMessage?.steps]);
-
-  useEffect(() => {
-    return () => {
-      if (scrollRafRef.current !== null) {
-        cancelAnimationFrame(scrollRafRef.current);
-      }
-    };
-  }, []);
+  const {
+    scrollRef,
+    isPinned,
+    scrollToBottom,
+    onScroll,
+    onWheel,
+    onTouchStart,
+    onTouchMove,
+  } = useAutoScroll({
+    resetKey: chatId,
+    followDeps: [
+      thread?.id,
+      thread?.messages.length,
+      lastMessage?.id,
+      lastMessage?.content,
+      lastMessage?.steps,
+      lastMessage?.blocks,
+    ],
+  });
 
   const handleChangeWorkspace = useCallback(
     (workspacePath: string) => updateConfig({ workspacePath }),
@@ -94,10 +80,10 @@ export function ChatWorkspace({ activeRoute, onNavigate }: ChatWorkspaceProps) {
 
   const handleSend = useCallback(
     (content: string) => {
-      isPinnedToBottomRef.current = true;
+      scrollToBottom();
       return sendMessage(content);
     },
-    [sendMessage],
+    [scrollToBottom, sendMessage],
   );
 
   return (
@@ -113,19 +99,49 @@ export function ChatWorkspace({ activeRoute, onNavigate }: ChatWorkspaceProps) {
         onOpenModels={handleOpenModels}
       />
 
-      <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto px-4 sm:px-6 pt-5">
-        {loading && !thread ? (
-          <div className="mx-auto max-w-3xl py-10 text-sm text-ink-muted">Loading conversation...</div>
-        ) : (
-          <MessageThread messages={thread?.messages ?? []} />
-        )}
-        {error && (
-          <div
-            role="alert"
-            className="mx-auto mt-3 max-w-3xl rounded-xl border border-danger/30 bg-danger-tint px-4 py-2.5 text-xs text-danger"
+      <div className="relative min-h-0 flex-1">
+        <div
+          ref={scrollRef}
+          onScroll={onScroll}
+          onWheel={onWheel}
+          onTouchStart={onTouchStart}
+          onTouchMove={onTouchMove}
+          className="h-full overflow-y-auto px-4 sm:px-6 pt-5"
+        >
+          {loading && !thread ? (
+            <div className="mx-auto max-w-3xl py-10 text-sm text-ink-muted">Loading conversation...</div>
+          ) : (
+            <MessageThread
+              messages={thread?.messages ?? []}
+              suppressAutoCollapse={!isPinned}
+            />
+          )}
+          {error && (
+            <div
+              role="alert"
+              className="mx-auto mt-3 max-w-3xl rounded-xl border border-danger/30 bg-danger-tint px-4 py-2.5 text-xs text-danger"
+            >
+              {error}
+            </div>
+          )}
+        </div>
+
+        {!isPinned && (
+          <button
+            type="button"
+            onClick={scrollToBottom}
+            aria-label="Jump to bottom"
+            className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10 inline-flex items-center gap-2 rounded-full border border-border-default bg-elevated/95 px-3.5 py-2 font-mono text-[11px] font-medium text-ink-primary shadow-lg backdrop-blur-md hover:border-border-strong hover:bg-surface transition-colors cursor-pointer"
           >
-            {error}
-          </div>
+            {streaming && (
+              <span
+                aria-hidden="true"
+                className="h-1.5 w-1.5 rounded-full bg-stream animate-pulse"
+              />
+            )}
+            <ArrowDown className="h-3.5 w-3.5 text-accent" />
+            <span>Jump to bottom</span>
+          </button>
         )}
       </div>
 
