@@ -1,4 +1,11 @@
-import type { ChatMessage, ChatStreamEvent, ChatThread, ExecutionStep } from '@/core/domain/chat';
+import type {
+  ChatMessage,
+  ChatMessageBlock,
+  ChatStreamEvent,
+  ChatThread,
+  ExecutionStep,
+} from '@/core/domain/chat';
+import { getFinalResponseText } from './messageBlocks';
 
 const IMMEDIATE_EVENT_TYPES = new Set<ChatStreamEvent['type']>([
   'run_started',
@@ -87,10 +94,21 @@ export function createFrameEventCoalescer(
   return { enqueue, flush, clear };
 }
 
+function nextUniqueBlockId(
+  blocks: readonly ChatMessageBlock[],
+  prefix: 'trace' | 'text',
+): string {
+  let seq = blocks.length + 1;
+  while (blocks.some((b) => b.id === `${prefix}-${seq}`)) {
+    seq += 1;
+  }
+  return `${prefix}-${seq}`;
+}
+
 /**
  * Applies a batch of message-scoped stream events in a single structural pass,
- * cloning each touched message and step array at most once while preserving
- * object identity for all untouched messages and steps.
+ * cloning each touched message, block, and step array at most once while preserving
+ * object identity for all untouched messages, blocks, and steps.
  */
 export function applyMessageEvents(thread: ChatThread, events: readonly ChatStreamEvent[]): ChatThread {
   if (events.length === 0) return thread;
@@ -98,6 +116,7 @@ export function applyMessageEvents(thread: ChatThread, events: readonly ChatStre
   let messages: ChatMessage[] | null = null;
   const clonedMessageIndices = new Set<number>();
   const clonedStepIndicesByMessage = new Map<number, Map<string, number>>();
+  const clonedBlockIndicesByMessage = new Map<number, Set<number>>();
   let mutated = false;
 
   const ensureMessages = (): ChatMessage[] => {
@@ -133,6 +152,116 @@ export function applyMessageEvents(thread: ChatThread, events: readonly ChatStre
     return { steps: msg.steps!, idToIdx };
   };
 
+  const getMutableBlocks = (
+    msg: ChatMessage,
+    msgIndex: number,
+  ): { blocks: ChatMessageBlock[]; clonedIndices: Set<number> } => {
+    let clonedIndices = clonedBlockIndicesByMessage.get(msgIndex);
+    if (!clonedIndices) {
+      if (msg.blocks !== undefined) {
+        msg.blocks = [...msg.blocks];
+      } else {
+        const seed: ChatMessageBlock[] = [];
+        if (msg.steps && msg.steps.length > 0) {
+          seed.push({ id: 'trace-0', type: 'trace', steps: [...msg.steps] });
+        }
+        if (msg.content.trim().length > 0) {
+          seed.push({ id: 'text-0', type: 'text', content: msg.content });
+        }
+        msg.blocks = seed;
+      }
+      clonedIndices = new Set<number>();
+      clonedBlockIndicesByMessage.set(msgIndex, clonedIndices);
+    }
+    return { blocks: msg.blocks!, clonedIndices };
+  };
+
+  const upsertStepInBlocks = (msg: ChatMessage, msgIndex: number, step: ExecutionStep): void => {
+    const { blocks, clonedIndices } = getMutableBlocks(msg, msgIndex);
+    for (let b = blocks.length - 1; b >= 0; b -= 1) {
+      const block = blocks[b];
+      if (block.type !== 'trace') continue;
+      const stepIdx = block.steps.findIndex((s) => s.id === step.id);
+      if (stepIdx !== -1) {
+        if (!clonedIndices.has(b)) {
+          blocks[b] = { ...block, steps: [...block.steps] };
+          clonedIndices.add(b);
+        }
+        (blocks[b] as Extract<ChatMessageBlock, { type: 'trace' }>).steps[stepIdx] = step;
+        return;
+      }
+    }
+
+    const lastIdx = blocks.length - 1;
+    const lastBlock = lastIdx >= 0 ? blocks[lastIdx] : undefined;
+    if (lastBlock?.type === 'trace') {
+      if (!clonedIndices.has(lastIdx)) {
+        blocks[lastIdx] = { ...lastBlock, steps: [...lastBlock.steps] };
+        clonedIndices.add(lastIdx);
+      }
+      (blocks[lastIdx] as Extract<ChatMessageBlock, { type: 'trace' }>).steps.push(step);
+      return;
+    }
+
+    blocks.push({
+      id: nextUniqueBlockId(blocks, 'trace'),
+      type: 'trace',
+      steps: [step],
+    });
+    clonedIndices.add(blocks.length - 1);
+  };
+
+  const appendTextDeltaToBlocks = (
+    msg: ChatMessage,
+    msgIndex: number,
+    delta: string,
+    blockId?: string,
+  ): void => {
+    const { blocks, clonedIndices } = getMutableBlocks(msg, msgIndex);
+
+    if (blockId) {
+      let targetIdx = -1;
+      for (let b = blocks.length - 1; b >= 0; b -= 1) {
+        const block = blocks[b];
+        if (block.type === 'text' && block.id === blockId) {
+          targetIdx = b;
+          break;
+        }
+      }
+      if (targetIdx !== -1) {
+        const target = blocks[targetIdx] as Extract<ChatMessageBlock, { type: 'text' }>;
+        if (!clonedIndices.has(targetIdx)) {
+          blocks[targetIdx] = { ...target };
+          clonedIndices.add(targetIdx);
+        }
+        (blocks[targetIdx] as Extract<ChatMessageBlock, { type: 'text' }>).content += delta;
+      } else {
+        blocks.push({ id: blockId, type: 'text', content: delta });
+        clonedIndices.add(blocks.length - 1);
+      }
+      msg.content = getFinalResponseText(msg);
+      return;
+    }
+
+    const lastIdx = blocks.length - 1;
+    const lastBlock = lastIdx >= 0 ? blocks[lastIdx] : undefined;
+    if (lastBlock?.type === 'text') {
+      if (!clonedIndices.has(lastIdx)) {
+        blocks[lastIdx] = { ...lastBlock };
+        clonedIndices.add(lastIdx);
+      }
+      (blocks[lastIdx] as Extract<ChatMessageBlock, { type: 'text' }>).content += delta;
+    } else {
+      blocks.push({
+        id: nextUniqueBlockId(blocks, 'text'),
+        type: 'text',
+        content: delta,
+      });
+      clonedIndices.add(blocks.length - 1);
+    }
+    msg.content = getFinalResponseText(msg);
+  };
+
   for (const event of events) {
     if (event.chatId !== thread.id) continue;
 
@@ -148,6 +277,7 @@ export function applyMessageEvents(thread: ChatThread, events: readonly ChatStre
           createdAt: event.createdAt,
           status: 'streaming',
           steps: [],
+          blocks: [],
         });
         mutated = true;
       }
@@ -179,30 +309,35 @@ export function applyMessageEvents(thread: ChatThread, events: readonly ChatStre
         } else {
           steps[existingIdx] = event.step;
         }
+        upsertStepInBlocks(msg, index, event.step);
         mutated = true;
         break;
       }
       case 'token_delta': {
-        msg.content += event.delta;
+        appendTextDeltaToBlocks(msg, index, event.delta, event.blockId);
         mutated = true;
         break;
       }
       case 'thinking_delta': {
         const { steps, idToIdx } = getMutableSteps(msg, index);
         const existingIdx = idToIdx.get(event.stepId);
+        let step: ExecutionStep;
         if (existingIdx === undefined) {
           idToIdx.set(event.stepId, steps.length);
-          steps.push({
+          step = {
             id: event.stepId,
             kind: 'thinking',
             label: 'Reasoning',
             detail: event.delta,
             status: 'running',
-          });
+          };
+          steps.push(step);
         } else {
           const prev = steps[existingIdx];
-          steps[existingIdx] = { ...prev, detail: `${prev.detail ?? ''}${event.delta}` };
+          step = { ...prev, detail: `${prev.detail ?? ''}${event.delta}` };
+          steps[existingIdx] = step;
         }
+        upsertStepInBlocks(msg, index, step);
         mutated = true;
         break;
       }

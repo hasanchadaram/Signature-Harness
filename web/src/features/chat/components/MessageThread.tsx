@@ -1,17 +1,27 @@
 import { Check, Copy, TerminalSquare } from 'lucide-react';
-import { memo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { ChatMessage } from '@/core/domain/chat';
-import { ExecutionTrace } from './ExecutionTrace';
+import { getFinalResponseText, resolveMessageBlocks } from '@/features/chat/utils/messageBlocks';
 import { Badge } from '@/shared/ui/Badge';
 import { cn } from '@/shared/utils/cn';
+import { ExecutionTrace } from './ExecutionTrace';
 
 const REMARK_PLUGINS = [remarkGfm];
 
 export interface MessageThreadProps {
   messages: ChatMessage[];
+  suppressAutoCollapse?: boolean;
 }
+
+const MarkdownBlock = memo(function MarkdownBlock({ content }: { content: string }) {
+  return (
+    <div className="sh-prose">
+      <Markdown remarkPlugins={REMARK_PLUGINS}>{content}</Markdown>
+    </div>
+  );
+});
 
 const CopyMessageButton = memo(function CopyMessageButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
@@ -39,7 +49,16 @@ const CopyMessageButton = memo(function CopyMessageButton({ text }: { text: stri
   );
 });
 
-const MessageItem = memo(function MessageItem({ message }: { message: ChatMessage }) {
+const MessageItem = memo(function MessageItem({
+  message,
+  suppressAutoCollapse = false,
+}: {
+  message: ChatMessage;
+  suppressAutoCollapse?: boolean;
+}) {
+  const blocks = useMemo(() => resolveMessageBlocks(message), [message]);
+  const copyText = useMemo(() => getFinalResponseText(message), [message]);
+
   if (message.role === 'user') {
     return (
       <div className="sh-message-virtual flex justify-end">
@@ -51,6 +70,14 @@ const MessageItem = memo(function MessageItem({ message }: { message: ChatMessag
   }
 
   const isStreaming = message.status === 'streaming';
+  const lastBlock = blocks[blocks.length - 1];
+  const showGeneratingIndicator =
+    isStreaming &&
+    (blocks.length === 0 ||
+      (lastBlock?.type === 'trace' && !lastBlock.steps.some((s) => s.status === 'running')));
+
+  let traceSeen = 0;
+
   return (
     <article
       className={cn(
@@ -71,24 +98,45 @@ const MessageItem = memo(function MessageItem({ message }: { message: ChatMessag
           {message.status === 'cancelled' && <Badge tone="warn">Stopped</Badge>}
           {message.status === 'failed' && <Badge tone="danger">Failed</Badge>}
         </div>
-        {message.content && <CopyMessageButton text={message.content} />}
+        {copyText && <CopyMessageButton text={copyText} />}
       </div>
 
-      {message.steps && message.steps.length > 0 && (
-        <ExecutionTrace
-          steps={message.steps}
-          defaultExpanded={isStreaming}
-          isStreaming={isStreaming}
-        />
+      {blocks.length > 0 && (
+        <div className="space-y-3">
+          {blocks.map((block, idx) => {
+            if (block.type === 'trace') {
+              const isLastBlock = idx === blocks.length - 1;
+              const isContinuation = traceSeen > 0;
+              traceSeen += 1;
+              const hasRunningStep = block.steps.some((s) => s.status === 'running');
+              const isBlockStreaming = isStreaming && isLastBlock;
+              return (
+                <ExecutionTrace
+                  key={block.id}
+                  steps={block.steps}
+                  defaultExpanded={isBlockStreaming || hasRunningStep}
+                  isStreaming={isBlockStreaming}
+                  isContinuation={isContinuation}
+                  suppressAutoCollapse={suppressAutoCollapse}
+                  className="mb-0"
+                />
+              );
+            }
+            return <MarkdownBlock key={block.id} content={block.content} />;
+          })}
+        </div>
       )}
 
-      {message.content ? (
-        <div className="sh-prose">
-          <Markdown remarkPlugins={REMARK_PLUGINS}>{message.content}</Markdown>
-        </div>
-      ) : isStreaming ? (
-        <p className="font-mono text-xs text-ink-muted animate-pulse">Generating response...</p>
-      ) : null}
+      {showGeneratingIndicator && (
+        <p
+          className={cn(
+            'font-mono text-xs text-ink-muted animate-pulse',
+            blocks.length > 0 && 'mt-3',
+          )}
+        >
+          Generating response...
+        </p>
+      )}
 
       {message.error && (
         <p role="alert" className="mt-3 rounded-lg border border-danger/30 bg-danger-tint px-3 py-2 text-xs text-danger">
@@ -99,7 +147,10 @@ const MessageItem = memo(function MessageItem({ message }: { message: ChatMessag
   );
 });
 
-export const MessageThread = memo(function MessageThread({ messages }: MessageThreadProps) {
+export const MessageThread = memo(function MessageThread({
+  messages,
+  suppressAutoCollapse = false,
+}: MessageThreadProps) {
   if (messages.length === 0) {
     return (
       <div className="mx-auto flex w-full max-w-2xl flex-col items-center justify-center py-16 text-center">
@@ -119,7 +170,11 @@ export const MessageThread = memo(function MessageThread({ messages }: MessageTh
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 pb-6">
       {messages.map((message) => (
-        <MessageItem key={message.id} message={message} />
+        <MessageItem
+          key={message.id}
+          message={message}
+          suppressAutoCollapse={suppressAutoCollapse}
+        />
       ))}
     </div>
   );

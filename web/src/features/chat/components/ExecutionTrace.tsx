@@ -22,6 +22,9 @@ export interface ExecutionTraceProps {
   steps: ExecutionStep[];
   defaultExpanded?: boolean;
   isStreaming?: boolean;
+  isContinuation?: boolean;
+  suppressAutoCollapse?: boolean;
+  className?: string;
 }
 
 function stepIcon(kind: StepKind) {
@@ -41,9 +44,11 @@ function dotColor(status: StepStatus): string {
 const ThinkingStepDetail = memo(function ThinkingStepDetail({
   detail,
   status,
+  suppressAutoCollapse = false,
 }: {
   detail: string;
   status: StepStatus;
+  suppressAutoCollapse?: boolean;
 }) {
   const userToggledRef = useRef(false);
   const prevStatusRef = useRef(status);
@@ -52,18 +57,18 @@ const ThinkingStepDetail = memo(function ThinkingStepDetail({
   useEffect(() => {
     const wasRunning = prevStatusRef.current === 'running';
     const isRunning = status === 'running';
-    if (wasRunning && !isRunning && !userToggledRef.current) {
+    if (wasRunning && !isRunning && !userToggledRef.current && !suppressAutoCollapse) {
       setExpanded(false);
     } else if (!wasRunning && isRunning && !userToggledRef.current) {
       setExpanded(true);
     }
     prevStatusRef.current = status;
-  }, [status]);
+  }, [status, suppressAutoCollapse]);
 
   return (
     <div className="mt-1 space-y-1">
       {expanded ? (
-        <p className="max-h-40 overflow-y-auto rounded-lg border border-border-subtle bg-well/60 px-2.5 py-2 text-xs leading-relaxed text-ink-secondary whitespace-pre-wrap">
+        <p className="max-h-40 overflow-y-auto overscroll-contain rounded-lg border border-border-subtle bg-well/60 px-2.5 py-2 text-xs leading-relaxed text-ink-secondary whitespace-pre-wrap">
           {detail}
         </p>
       ) : (
@@ -86,9 +91,11 @@ const ThinkingStepDetail = memo(function ThinkingStepDetail({
 const TraceStepItem = memo(function TraceStepItem({
   step,
   registry,
+  suppressAutoCollapse = false,
 }: {
   step: ExecutionStep;
   registry: ToolTraceRendererRegistry;
+  suppressAutoCollapse?: boolean;
 }) {
   return (
     <li className="relative pl-5">
@@ -111,7 +118,11 @@ const TraceStepItem = memo(function TraceStepItem({
       {step.kind === 'tool_call' ? (
         registry.resolve(step.toolName)(step)
       ) : step.kind === 'thinking' && step.detail ? (
-        <ThinkingStepDetail detail={step.detail} status={step.status} />
+        <ThinkingStepDetail
+          detail={step.detail}
+          status={step.status}
+          suppressAutoCollapse={suppressAutoCollapse}
+        />
       ) : step.detail ? (
         <p className="mt-0.5 text-xs leading-relaxed text-ink-secondary whitespace-pre-wrap">
           {step.detail}
@@ -125,6 +136,9 @@ export const ExecutionTrace = memo(function ExecutionTrace({
   steps,
   defaultExpanded = false,
   isStreaming = false,
+  isContinuation = false,
+  suppressAutoCollapse = false,
+  className = 'mb-3',
 }: ExecutionTraceProps) {
   const registry = useToolTraceRegistry();
   const runningStep = useMemo(() => steps.find((s) => s.status === 'running'), [steps]);
@@ -142,13 +156,13 @@ export const ExecutionTrace = memo(function ExecutionTrace({
 
   useEffect(() => {
     const wasActive = prevActiveRef.current;
-    if (wasActive && !isActive && !userToggledRef.current) {
+    if (wasActive && !isActive && !userToggledRef.current && !suppressAutoCollapse) {
       setExpanded(false);
     } else if (!wasActive && isActive && !userToggledRef.current) {
       setExpanded(true);
     }
     prevActiveRef.current = isActive;
-  }, [isActive]);
+  }, [isActive, suppressAutoCollapse]);
 
   const { visibleSteps, hiddenCount, hiddenFailedCount } = useMemo(() => {
     if (steps.length <= FOLD_THRESHOLD || showAllSteps) {
@@ -178,7 +192,7 @@ export const ExecutionTrace = memo(function ExecutionTrace({
   if (steps.length === 0) return null;
 
   return (
-    <div className="mb-3 rounded-xl border border-border-subtle bg-well/80 overflow-hidden">
+    <div className={cn('rounded-xl border border-border-subtle bg-well/80 overflow-hidden', className)}>
       <button
         type="button"
         onClick={() => {
@@ -197,6 +211,9 @@ export const ExecutionTrace = memo(function ExecutionTrace({
             <ChevronRight className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
           )}
           <span>Agent Trace</span>
+          {isContinuation && (
+            <span className="text-ink-muted">· continued</span>
+          )}
           <span className="text-ink-muted tabular-nums">
             · {steps.length} {steps.length === 1 ? 'step' : 'steps'}
           </span>
@@ -243,7 +260,12 @@ export const ExecutionTrace = memo(function ExecutionTrace({
 
           <ol className="space-y-2.5">
             {visibleSteps.map((step) => (
-              <TraceStepItem key={step.id} step={step} registry={registry} />
+              <TraceStepItem
+                key={step.id}
+                step={step}
+                registry={registry}
+                suppressAutoCollapse={suppressAutoCollapse}
+              />
             ))}
           </ol>
         </div>

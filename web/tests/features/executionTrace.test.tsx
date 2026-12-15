@@ -132,4 +132,52 @@ describe('ExecutionTrace smart auto-collapse & folding', () => {
     expect(meter).toHaveTextContent('— / 65.5k ctx');
     expect(meter).not.toHaveAttribute('aria-valuenow');
   });
+
+  it('renders continuation indicator, suppresses auto-collapse when scrolled up, and isolates reasoning scroll', () => {
+    const runningSteps: ExecutionStep[] = [
+      { id: 't-1', kind: 'thinking', label: 'Reasoning', detail: 'Long reasoning...', status: 'running' },
+    ];
+
+    const view = renderWithServices(
+      <ExecutionTrace
+        steps={runningSteps}
+        defaultExpanded
+        isStreaming
+        isContinuation
+        suppressAutoCollapse
+      />,
+    );
+
+    const traceBtn = screen.getByRole('button', { name: /Agent Trace/i });
+    expect(traceBtn).toHaveTextContent(/continued/i);
+    expect(screen.getByText('Long reasoning...')).toHaveClass('overscroll-contain');
+
+    const completedSteps: ExecutionStep[] = [{ ...runningSteps[0], status: 'completed' }];
+    view.rerender(
+      <AppServicesProvider
+        container={{
+          chatReader: new FakeChatAdapter([]),
+          chatWriter: new FakeChatAdapter([]),
+          chatStream: new FakeChatAdapter([]),
+          modelCatalog: new FakeModelsAdapter(),
+          modelLifecycle: new FakeModelsAdapter(),
+          vramTelemetry: new FakeVramAdapter(),
+          vramControl: new FakeVramAdapter(),
+          registry: new FeatureModuleRegistry(),
+          toolRenderers: createDefaultToolTraceRegistry(),
+        }}
+      >
+        <ExecutionTrace
+          steps={completedSteps}
+          defaultExpanded={false}
+          isStreaming={false}
+          isContinuation
+          suppressAutoCollapse
+        />
+      </AppServicesProvider>,
+    );
+
+    expect(screen.getByRole('button', { name: /Agent Trace/i })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('Long reasoning...')).toBeInTheDocument();
+  });
 });

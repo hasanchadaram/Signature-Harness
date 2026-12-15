@@ -130,4 +130,93 @@ describe('streamBatcher', () => {
     ]);
     expect(noop).toBe(next);
   });
+
+  it('interleaves trace and text blocks chronologically, updates parallel tool steps in place, and preserves untouched block references', () => {
+    const started = applyMessageEvents(
+      { ...BASE_THREAD, messages: [BASE_THREAD.messages[0]] },
+      [{ type: 'run_started', chatId: 'chat-1', messageId: 'm-loop', createdAt: '2026-12-13T00:00:02Z' }],
+    );
+
+    const cycle1 = applyMessageEvents(started, [
+      {
+        type: 'thinking_delta',
+        chatId: 'chat-1',
+        messageId: 'm-loop',
+        stepId: 'think-1',
+        delta: 'Checking a.ts',
+      },
+      {
+        type: 'step_updated',
+        chatId: 'chat-1',
+        messageId: 'm-loop',
+        step: { id: 'think-1', kind: 'thinking', label: 'Reasoning', detail: 'Checking a.ts', status: 'completed' },
+      },
+      {
+        type: 'step_updated',
+        chatId: 'chat-1',
+        messageId: 'm-loop',
+        step: { id: 'tc-1', kind: 'tool_call', label: 'read', toolName: 'read', status: 'running' },
+      },
+      {
+        type: 'step_updated',
+        chatId: 'chat-1',
+        messageId: 'm-loop',
+        step: { id: 'tc-2', kind: 'tool_call', label: 'grep', toolName: 'grep', status: 'running' },
+      },
+      // Parallel completion out of start order: tc-2 finishes before tc-1
+      {
+        type: 'step_updated',
+        chatId: 'chat-1',
+        messageId: 'm-loop',
+        step: { id: 'tc-2', kind: 'tool_call', label: 'grep', toolName: 'grep', status: 'completed' },
+      },
+      {
+        type: 'step_updated',
+        chatId: 'chat-1',
+        messageId: 'm-loop',
+        step: { id: 'tc-1', kind: 'tool_call', label: 'read', toolName: 'read', status: 'completed' },
+      },
+      {
+        type: 'token_delta',
+        chatId: 'chat-1',
+        messageId: 'm-loop',
+        blockId: 'text-1',
+        delta: 'Intermediate findings.',
+      },
+    ]);
+
+    const cycle1Msg = cycle1.messages[1];
+    expect(cycle1Msg.blocks?.map((b) => b.type)).toEqual(['trace', 'text']);
+    expect(cycle1Msg.blocks?.[0].type === 'trace' && cycle1Msg.blocks[0].steps.map((s) => s.id)).toEqual([
+      'think-1',
+      'tc-1',
+      'tc-2',
+    ]);
+    expect(cycle1Msg.content).toBe('Intermediate findings.');
+
+    const cycle2 = applyMessageEvents(cycle1, [
+      {
+        type: 'step_updated',
+        chatId: 'chat-1',
+        messageId: 'm-loop',
+        step: { id: 'tc-3', kind: 'tool_call', label: 'edit', toolName: 'edit', status: 'completed' },
+      },
+      {
+        type: 'token_delta',
+        chatId: 'chat-1',
+        messageId: 'm-loop',
+        blockId: 'text-2',
+        delta: 'Final answer.',
+      },
+      { type: 'run_completed', chatId: 'chat-1', messageId: 'm-loop' },
+    ]);
+
+    const cycle2Msg = cycle2.messages[1];
+    expect(cycle2Msg.blocks?.map((b) => b.type)).toEqual(['trace', 'text', 'trace', 'text']);
+    // Earlier untouched blocks keep object reference identity
+    expect(cycle2Msg.blocks?.[0]).toBe(cycle1Msg.blocks?.[0]);
+    expect(cycle2Msg.blocks?.[1]).toBe(cycle1Msg.blocks?.[1]);
+    expect(cycle2Msg.content).toBe('Final answer.');
+    expect(cycle2Msg.status).toBe('completed');
+  });
 });
