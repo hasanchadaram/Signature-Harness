@@ -39,7 +39,7 @@ flowchart TD
 ## 2. Clean-Break Storage & Config Boundaries
 
 - **Agent Extensions, Skills, and Binaries:** `~/.signature-harness` (`SIGNATURE_HARNESS_AGENT_DIR`), intentionally isolated from any legacy `~/.pi/agent` directory.
-- **Application State & Sessions:** `%LOCALAPPDATA%\Signature Harness` (Windows) or `~/.local/share/Signature Harness` (`SIGNATURE_HARNESS_DATA_DIR`), holding `harness.sqlite3` and per-chat `sessions/*.jsonl` transcripts managed by `SessionManager`.
+- **Application State & Sessions:** `~/.signature-harness/data` (`SIGNATURE_HARNESS_DATA_DIR`), holding `harness.sqlite3` and per-chat `sessions/*.jsonl` transcripts managed by `SessionManager`, kept separate from legacy `%LOCALAPPDATA%\Signature Harness` directories.
 - **No `models.json` Mutation:** `InProcessEnginePool` instantiates `ModelRuntime` with `InMemoryCredentialStore` and `InMemoryModelsStore` (`modelsPath: null`, `allowModelNetwork: false`). Active local runtime handles are synced purely in memory on every turn.
 
 ## 3. Core SOLID Contracts

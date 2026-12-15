@@ -8,7 +8,7 @@ Local-first AI coding and model-orchestration workbench built around an embedded
 - **Web UI First & Cloud-Free Core:** Upstream `pi-tui`, cloud provider catalogs, OAuth subscription logins, and cloud vendor SDKs are removed. `@signature-harness/ai` retains `openai-completions` and `ApiRegistry` (`@signature-harness/ai/compat`) so future BYOK providers can be re-enabled cleanly if needed.
 - **Clean-Break Storage:**
   - User agent config, custom extensions, skills, and binaries live in `~/.signature-harness` (override via `SIGNATURE_HARNESS_AGENT_DIR`).
-  - App database (`harness.sqlite3`) and isolated engine JSONL session files (`sessions/`) live in `%LOCALAPPDATA%\Signature Harness` on Windows (or `~/.local/share/Signature Harness` elsewhere; override via `SIGNATURE_HARNESS_DATA_DIR`).
+  - App database (`harness.sqlite3`) and isolated engine JSONL session files (`sessions/`) live in `~/.signature-harness/data` (override via `SIGNATURE_HARNESS_DATA_DIR`).
 - **Managed Local Runtimes & VRAM:** Register builds and profiles for `llama.cpp` and `Basalt`, load/unload models dynamically in memory without reading or writing `models.json`, and monitor live NVIDIA GPU memory and per-process VRAM attribution.
 
 ## Workspace Layout

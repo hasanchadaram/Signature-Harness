@@ -7,9 +7,8 @@ import type { ServerConfig } from './core/extensions/contracts.js';
 const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(THIS_DIR, '..', '..');
 
-function defaultDataDir(): string {
-  const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), '.local', 'share');
-  return process.env.SIGNATURE_HARNESS_DATA_DIR?.trim() || path.join(localAppData, 'Signature Harness');
+function defaultDataDir(agentDir: string): string {
+  return process.env.SIGNATURE_HARNESS_DATA_DIR?.trim() || path.join(agentDir, 'data');
 }
 
 function resolveAllowedHosts(): string[] {
@@ -59,13 +58,13 @@ function discoverDefaultSearchDirs(): string[] {
 }
 
 export function loadServerConfig(overrides?: Partial<ServerConfig>): ServerConfig {
-  const dataDir = overrides?.dataDir ?? defaultDataDir();
   const port = overrides?.port ?? Number.parseInt(process.env.SIGNATURE_HARNESS_PORT || '8765', 10);
   const host = overrides?.host ?? process.env.SIGNATURE_HARNESS_HOST?.trim() ?? '127.0.0.1';
   const agentDir =
     overrides?.agentDir ??
     process.env.SIGNATURE_HARNESS_AGENT_DIR?.trim() ??
     path.join(os.homedir(), '.signature-harness');
+  const dataDir = overrides?.dataDir ?? defaultDataDir(agentDir);
 
   return {
     port,
