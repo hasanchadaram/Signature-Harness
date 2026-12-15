@@ -4,7 +4,7 @@ import { AppError } from '../../core/errors.js';
 import type {
   RouteRegistrar,
   WsCommandRegistrar,
-} from '../../core/extensions/contracts.js';
+} from '../../core/ports/transportPort.js';
 import type { ChatService } from './chatService.js';
 
 const THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;

@@ -14,16 +14,15 @@ import type {
 } from '@signature-harness/contracts';
 import { ConflictError, NotFoundError, ValidationError } from '../../core/errors.js';
 import type { RuntimeEventBus } from '../../core/events/eventBus.js';
-import type {
-  ModelRuntimeAdapter,
-  ResidencyProvider,
-  RunningModelHandle,
-} from '../../core/extensions/contracts.js';
+import type { ResidencyProvider } from '../../core/extensions/contracts.js';
 import type { ModelStorePort } from '../../core/ports/modelStorePort.js';
-import type {
-  ActiveModelCoordinatorPort,
-  ModelDirectoryScannerPort,
-  ProcessTreeController,
+import {
+  isConfigInspectableRuntimeAdapter,
+  type ActiveModelCoordinatorPort,
+  type ModelDirectoryScannerPort,
+  type ModelRuntimeAdapter,
+  type ProcessTreeController,
+  type RunningModelHandle,
 } from '../../core/ports/runtimePort.js';
 import type { GpuTelemetryPort } from '../../core/ports/vramPort.js';
 
@@ -190,12 +189,12 @@ export class ModelLifecycleService implements ActiveModelCoordinatorPort, Reside
 
   async inspectBasaltConfig(configPath: string): Promise<BasaltConfigInspection> {
     const adapter = this.runtimeRegistry.get('basalt');
-    if (!adapter?.inspectConfig) {
+    if (!isConfigInspectableRuntimeAdapter(adapter)) {
       throw new ValidationError(
         'Basalt config inspection is not supported by the registered runtime adapters.',
       );
     }
-    return adapter.inspectConfig(configPath);
+    return adapter.inspectConfig(configPath) as Promise<BasaltConfigInspection>;
   }
 
   duplicateProfile(id: string, newName?: string): ModelProfile {

@@ -1,6 +1,6 @@
+import type { ModelRuntimeAdapter } from '../ports/runtimePort.js';
 import type {
   BusyGuard,
-  ModelRuntimeAdapter,
   ResidencyProvider,
   ServerExtensionContext,
   ServerExtensionModule,

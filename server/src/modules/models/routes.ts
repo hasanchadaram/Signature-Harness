@@ -1,10 +1,10 @@
 import { z } from 'zod';
+import type { ServerExtensionContext } from '../../core/extensions/contracts.js';
 import type {
   RouteRegistrar,
-  ServerExtensionContext,
   WsCommandRegistrar,
   WsConnection,
-} from '../../core/extensions/contracts.js';
+} from '../../core/ports/transportPort.js';
 import type { ModelLifecycleService } from './modelLifecycleService.js';
 
 const CACHE_TYPES = ['f16', 'bf16', 'q8_0', 'q5_1', 'q5_0', 'q4_1', 'q4_0'] as const;

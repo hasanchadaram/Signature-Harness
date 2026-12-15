@@ -10,7 +10,7 @@ export const LOCAL_PROVIDER_ID = 'signature-local';
 
 /**
  * Resolves the currently loaded local runtime handle into an in-memory
- * `@signature-harness/ai` model descriptor without reading or mutating any `models.json`.
+ * `EngineModelDescriptor` without reading or mutating any `models.json`.
  */
 export class LocalInferenceScheduler implements InferenceSchedulerPort {
   private readonly modelCoordinator: ActiveModelCoordinatorPort;

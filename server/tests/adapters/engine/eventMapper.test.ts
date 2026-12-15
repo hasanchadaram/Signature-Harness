@@ -248,7 +248,7 @@ describe('EngineTurnEventMapper', () => {
         chatId: 'chat-1',
         messageId: 'msg-1',
         step: {
-          id: 'compaction-active',
+          id: 'compaction-1',
           kind: 'compaction',
           label: 'Context compacted',
           detail: 'Reason: threshold',
@@ -343,5 +343,169 @@ describe('EngineTurnEventMapper', () => {
     expect(step?.output).toContain('ZZZ');
     expect(step?.output).toContain('truncated 1200 chars');
     expect(step?.diff).toContain('truncated 250 more chars');
+  });
+
+  it('builds chronological interleaved blocks, suppresses whitespace-only splits, and avoids ID collisions on repeated compaction/retry', () => {
+    const mapper = new EngineTurnEventMapper('chat-1', 'msg-1');
+    const partial = makeAssistantMessage();
+
+    // Cycle 1: thinking -> whitespace-only text (ignored) -> tool -> intermediate text
+    mapper.mapEvent({
+      type: 'message_update',
+      message: partial,
+      assistantMessageEvent: { type: 'thinking_start', contentIndex: 0, partial },
+    } as AgentSessionEvent);
+    mapper.mapEvent({
+      type: 'message_update',
+      message: partial,
+      assistantMessageEvent: { type: 'thinking_delta', contentIndex: 0, delta: 'Inspecting...', partial },
+    } as AgentSessionEvent);
+    mapper.mapEvent({
+      type: 'message_update',
+      message: partial,
+      assistantMessageEvent: { type: 'thinking_end', contentIndex: 0, content: 'Inspecting...', partial },
+    } as AgentSessionEvent);
+
+    const wsOnly = mapper.mapEvent({
+      type: 'message_update',
+      message: partial,
+      assistantMessageEvent: { type: 'text_delta', contentIndex: 1, delta: '\n\n  ', partial },
+    } as AgentSessionEvent);
+    expect(wsOnly).toEqual([]);
+
+    mapper.mapEvent({
+      type: 'tool_execution_start',
+      toolCallId: 'tc-1',
+      toolName: 'read',
+      args: { path: 'a.ts' },
+    } as AgentSessionEvent);
+    mapper.mapEvent({
+      type: 'tool_execution_end',
+      toolCallId: 'tc-1',
+      toolName: 'read',
+      isError: false,
+      result: { content: [{ type: 'text', text: 'file a' }] },
+    } as AgentSessionEvent);
+
+    const text1Events = mapper.mapEvent({
+      type: 'message_update',
+      message: partial,
+      assistantMessageEvent: { type: 'text_delta', contentIndex: 2, delta: 'Found a.ts, checking b.ts.', partial },
+    } as AgentSessionEvent);
+    expect(text1Events).toEqual([
+      {
+        type: 'token_delta',
+        chatId: 'chat-1',
+        messageId: 'msg-1',
+        blockId: 'text-1',
+        delta: 'Found a.ts, checking b.ts.',
+      },
+    ]);
+    mapper.mapEvent({ type: 'message_end', message: partial } as AgentSessionEvent);
+
+    // Cycle 2: thinking -> retry x2 -> compaction x2 -> tool -> final text
+    mapper.mapEvent({
+      type: 'message_update',
+      message: partial,
+      assistantMessageEvent: { type: 'thinking_start', contentIndex: 0, partial },
+    } as AgentSessionEvent);
+    mapper.mapEvent({
+      type: 'message_update',
+      message: partial,
+      assistantMessageEvent: { type: 'thinking_end', contentIndex: 0, content: '', partial },
+    } as AgentSessionEvent);
+    mapper.mapEvent({
+      type: 'auto_retry_start',
+      attempt: 1,
+      maxAttempts: 2,
+      delayMs: 100,
+      errorMessage: 'Err 1',
+    } as AgentSessionEvent);
+    mapper.mapEvent({ type: 'auto_retry_end', attempt: 1, success: false, finalError: 'Err 1' } as AgentSessionEvent);
+    mapper.mapEvent({
+      type: 'auto_retry_start',
+      attempt: 1,
+      maxAttempts: 2,
+      delayMs: 100,
+      errorMessage: 'Err 2',
+    } as AgentSessionEvent);
+    mapper.mapEvent({ type: 'auto_retry_end', attempt: 1, success: true } as AgentSessionEvent);
+
+    mapper.mapEvent({ type: 'compaction_start', reason: 'threshold' } as AgentSessionEvent);
+    mapper.mapEvent({
+      type: 'compaction_end',
+      reason: 'threshold',
+      result: undefined,
+      aborted: false,
+      willRetry: false,
+    } as AgentSessionEvent);
+    mapper.mapEvent({ type: 'compaction_start', reason: 'overflow' } as AgentSessionEvent);
+    mapper.mapEvent({
+      type: 'compaction_end',
+      reason: 'overflow',
+      result: undefined,
+      aborted: false,
+      willRetry: false,
+    } as AgentSessionEvent);
+
+    mapper.mapEvent({
+      type: 'tool_execution_start',
+      toolCallId: 'tc-2',
+      toolName: 'read',
+      args: { path: 'b.ts' },
+    } as AgentSessionEvent);
+    mapper.mapEvent({
+      type: 'tool_execution_end',
+      toolCallId: 'tc-2',
+      toolName: 'read',
+      isError: false,
+      result: { content: [{ type: 'text', text: 'file b' }] },
+    } as AgentSessionEvent);
+
+    const text2Events = mapper.mapEvent({
+      type: 'message_update',
+      message: partial,
+      assistantMessageEvent: { type: 'text_delta', contentIndex: 1, delta: 'All fixed.', partial },
+    } as AgentSessionEvent);
+    expect(text2Events).toEqual([
+      {
+        type: 'token_delta',
+        chatId: 'chat-1',
+        messageId: 'msg-1',
+        blockId: 'text-2',
+        delta: 'All fixed.',
+      },
+    ]);
+
+    expect(mapper.text).toBe('All fixed.');
+    expect(mapper.blocks.map((b) => b.type)).toEqual(['trace', 'text', 'trace', 'text']);
+    expect(mapper.blocks[0]).toMatchObject({
+      type: 'trace',
+      steps: [
+        { id: 'thinking-1', kind: 'thinking', status: 'completed' },
+        { id: 'tc-1', kind: 'tool_call', status: 'completed' },
+      ],
+    });
+    expect(mapper.blocks[1]).toEqual({
+      id: 'text-1',
+      type: 'text',
+      content: 'Found a.ts, checking b.ts.',
+    });
+    expect(mapper.blocks[2]).toMatchObject({
+      type: 'trace',
+      steps: [
+        { id: 'thinking-2', kind: 'thinking' },
+        { id: 'retry-1', kind: 'retry', status: 'failed' },
+        { id: 'retry-2', kind: 'retry', status: 'completed' },
+        { id: 'compaction-1', kind: 'compaction', status: 'completed' },
+        { id: 'compaction-2', kind: 'compaction', status: 'completed' },
+        { id: 'tc-2', kind: 'tool_call', status: 'completed' },
+      ],
+    });
+    expect(mapper.blocks[3]).toEqual({
+      id: 'text-2',
+      type: 'text',
+      content: 'All fixed.',
+    });
   });
 });

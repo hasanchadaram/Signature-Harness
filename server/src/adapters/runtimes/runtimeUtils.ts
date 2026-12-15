@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
 import { NotFoundError, ValidationError } from '../../core/errors.js';
-import type { BuildProbeResult, RuntimeLoadHooks } from '../../core/extensions/contracts.js';
+import type { BuildProbeResult, RuntimeLoadHooks } from '../../core/ports/runtimePort.js';
 
 export const MAX_LINE_BUFFER_CHARS = 16_384;
 export const MAX_CONFIG_FILE_BYTES = 1_048_576;

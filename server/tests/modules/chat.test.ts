@@ -6,19 +6,22 @@ import type {
   PiSlashCommand,
   PiThinkingLevel,
 } from '@signature-harness/contracts';
-import type { AgentSessionEvent } from '@signature-harness/engine';
 import { describe, expect, it, vi } from 'vitest';
 import { createHarnessServer } from '../../src/bootstrap.js';
-import type { ModelRuntimeAdapter, RunningModelHandle } from '../../src/core/extensions/contracts.js';
 import type {
   EngineAcquireOptions,
-  EngineSessionEventListener,
   EngineSessionPoolPort,
   EngineSessionPort,
+  EngineTurnRequest,
+  EngineTurnResult,
   EngineUiHandler,
 } from '../../src/core/ports/engineSessionPort.js';
 import type { EngineModelDescriptor } from '../../src/core/ports/inferenceSchedulerPort.js';
-import type { ProcessTreeController } from '../../src/core/ports/runtimePort.js';
+import type {
+  ModelRuntimeAdapter,
+  ProcessTreeController,
+  RunningModelHandle,
+} from '../../src/core/ports/runtimePort.js';
 import type { GpuTelemetryPort } from '../../src/core/ports/vramPort.js';
 
 class FakeEngineSession implements EngineSessionPort {
@@ -30,7 +33,6 @@ class FakeEngineSession implements EngineSessionPort {
   readonly syncedModels: Array<{ model: EngineModelDescriptor; thinkingLevel: PiThinkingLevel }> =
     [];
   readonly promptedMessages: string[] = [];
-  private readonly listeners = new Set<EngineSessionEventListener>();
   private uiHandler: EngineUiHandler | null = null;
 
   constructor(chatId: string, cwd: string) {
@@ -39,27 +41,16 @@ class FakeEngineSession implements EngineSessionPort {
     this.sessionFile = `${os.tmpdir()}/fake-session-${chatId}.jsonl`;
   }
 
-  subscribe(listener: EngineSessionEventListener): () => void {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  }
-
   setUiHandler(handler: EngineUiHandler | null): void {
     this.uiHandler = handler;
-  }
-
-  emit(event: AgentSessionEvent): void {
-    for (const listener of this.listeners) {
-      listener(event);
-    }
   }
 
   async syncModel(model: EngineModelDescriptor, thinkingLevel: PiThinkingLevel): Promise<void> {
     this.syncedModels.push({ model, thinkingLevel });
   }
 
-  async prompt(content: string): Promise<void> {
-    this.promptedMessages.push(content);
+  async runTurn(request: EngineTurnRequest): Promise<EngineTurnResult> {
+    this.promptedMessages.push(request.content);
     this.uiHandler?.onStatus('tok-speed', '55.0 tok/s');
     void this.uiHandler?.onUiPrompt({
       id: 'confirm-1',
@@ -68,61 +59,30 @@ class FakeEngineSession implements EngineSessionPort {
       message: 'Apply edit',
     });
 
-    const partial = {
-      role: 'assistant' as const,
-      content: [{ type: 'text' as const, text: 'Fixed the bug.' }],
-      api: 'openai-completions' as const,
-      provider: 'signature-local',
-      model: this.syncedModels.at(-1)?.model.id ?? 'local',
+    request.onEvent({
+      type: 'token_delta',
+      chatId: this.chatId,
+      messageId: request.messageId,
+      delta: 'Fixed the bug.',
+    });
+
+    const contextWindow = request.contextWindow ?? 65536;
+    request.onEvent({
+      type: 'context_updated',
+      chatId: this.chatId,
       usage: {
-        input: 0,
-        output: 0,
-        cacheRead: 0,
-        cacheWrite: 0,
-        totalTokens: 0,
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        tokens: 12000,
+        contextWindow,
+        percent: Math.round((12000 / contextWindow) * 1000) / 10,
       },
-      stopReason: 'stop' as const,
-      timestamp: Date.now(),
+    });
+
+    return {
+      text: 'Fixed the bug.',
+      steps: [],
+      error: null,
+      aborted: false,
     };
-
-    this.emit({
-      type: 'message_update',
-      message: partial,
-      assistantMessageEvent: {
-        type: 'text_delta',
-        contentIndex: 0,
-        delta: 'Fixed the bug.',
-        partial,
-      },
-    } as AgentSessionEvent);
-
-    this.emit({
-      type: 'message_end',
-      message: {
-        role: 'toolResult',
-        toolCallId: 'call-1',
-        toolName: 'bash',
-        content: [{ type: 'text', text: 'ok' }],
-        isError: false,
-        timestamp: Date.now(),
-      },
-    } as AgentSessionEvent);
-
-    this.emit({
-      type: 'message_end',
-      message: {
-        ...partial,
-        usage: {
-          input: 3880,
-          output: 120,
-          cacheRead: 8000,
-          cacheWrite: 0,
-          totalTokens: 12000,
-          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-        },
-      },
-    } as AgentSessionEvent);
   }
 
   async steer(_content: string): Promise<void> {}

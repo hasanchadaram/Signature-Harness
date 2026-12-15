@@ -8,11 +8,11 @@ import { ServiceUnavailableError, ValidationError } from '../../core/errors.js';
 import type {
   BuildProbeResult,
   ModelRuntimeAdapter,
+  ProcessTreeController,
   ProfilePreviewMetadata,
   RunningModelHandle,
   RuntimeLoadHooks,
-} from '../../core/extensions/contracts.js';
-import type { ProcessTreeController } from '../../core/ports/runtimePort.js';
+} from '../../core/ports/runtimePort.js';
 import {
   allocateLoopbackPort,
   attachLineStream,

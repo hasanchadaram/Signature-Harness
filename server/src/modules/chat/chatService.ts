@@ -13,10 +13,7 @@ import type {
   PiThinkingLevel,
   PiUiPromptResponse,
 } from '@signature-harness/contracts';
-import {
-  buildContextUsage,
-  EngineTurnEventMapper,
-} from '../../adapters/engine/eventMapper.js';
+import { buildContextUsage } from '../../core/domain/contextUsage.js';
 import { ConflictError, NotFoundError, ValidationError } from '../../core/errors.js';
 import type { ServerConfig } from '../../core/extensions/contracts.js';
 import type { ChatStorePort } from '../../core/ports/chatStorePort.js';
@@ -188,6 +185,7 @@ export class ChatService {
       content: '',
       status: 'streaming',
       steps: [],
+      blocks: [],
       createdAt: new Date().toISOString(),
     };
 
@@ -224,12 +222,10 @@ export class ChatService {
       createdAt: assistantMessage.createdAt,
     });
 
-    const mapper = new EngineTurnEventMapper(chatId, assistantMessageId, {
-      contextWindow: activeModel.contextWindow ?? null,
-    });
-
-    let unsubscribe: (() => void) | null = null;
     let finishedStatus: 'completed' | 'failed' | 'cancelled' = 'failed';
+    let lastTurnText = '';
+    let lastTurnSteps = assistantMessage.steps ?? [];
+    let lastTurnBlocks = assistantMessage.blocks ?? [];
 
     try {
       const session = await this.enginePool.acquire({
@@ -259,9 +255,11 @@ export class ChatService {
           }),
       });
 
-      unsubscribe = session.subscribe((rawEvent) => {
-        const mapped = mapper.mapEvent(rawEvent);
-        for (const ev of mapped) {
+      const turn = await session.runTurn({
+        messageId: assistantMessageId,
+        content,
+        contextWindow: activeModel.contextWindow ?? null,
+        onEvent: (ev) => {
           if (ev.type === 'context_updated') {
             if (ev.usage) {
               this.contextUsageByChat.set(chatId, ev.usage);
@@ -270,49 +268,55 @@ export class ChatService {
             }
           }
           emitAndRecord(ev);
-        }
+        },
       });
+      lastTurnText = turn.text;
+      lastTurnSteps = turn.steps;
+      lastTurnBlocks = turn.blocks ?? [];
 
-      await session.prompt(content);
+      if (!turn.failedWithException) {
+        const postUsage = session.getContextUsage();
+        if (postUsage) {
+          this.contextUsageByChat.set(chatId, postUsage);
+          emitAndRecord({ type: 'context_updated', chatId, usage: postUsage });
+        }
 
-      const postUsage = session.getContextUsage();
-      if (postUsage) {
-        this.contextUsageByChat.set(chatId, postUsage);
-        emitAndRecord({ type: 'context_updated', chatId, usage: postUsage });
+        if (session.sessionFile && session.sessionFile !== chat.piSessionFile) {
+          this.store.updateChat(chatId, { piSessionFile: session.sessionFile });
+        }
       }
 
-      if (session.sessionFile && session.sessionFile !== chat.piSessionFile) {
-        this.store.updateChat(chatId, { piSessionFile: session.sessionFile });
-      }
-
-      if (aborted || mapper.wasAborted) {
+      if (aborted || turn.aborted) {
         finishedStatus = 'cancelled';
         this.finalizeAssistantMessage(chatId, assistantMessage, {
-          content: mapper.text,
+          content: turn.text,
           status: 'cancelled',
-          steps: mapper.steps,
+          steps: turn.steps,
+          blocks: turn.blocks,
         });
         emitAndRecord({ type: 'run_cancelled', chatId, messageId: assistantMessageId });
-      } else if (mapper.error) {
+      } else if (turn.error) {
         finishedStatus = 'failed';
         this.finalizeAssistantMessage(chatId, assistantMessage, {
-          content: mapper.text,
+          content: turn.text,
           status: 'failed',
-          steps: mapper.steps,
-          error: mapper.error,
+          steps: turn.steps,
+          blocks: turn.blocks,
+          error: turn.error,
         });
         emitAndRecord({
           type: 'run_failed',
           chatId,
           messageId: assistantMessageId,
-          error: mapper.error,
+          error: turn.error,
         });
       } else {
         finishedStatus = 'completed';
         this.finalizeAssistantMessage(chatId, assistantMessage, {
-          content: mapper.text,
+          content: turn.text,
           status: 'completed',
-          steps: mapper.steps,
+          steps: turn.steps,
+          blocks: turn.blocks,
         });
         emitAndRecord({ type: 'run_completed', chatId, messageId: assistantMessageId });
       }
@@ -320,9 +324,10 @@ export class ChatService {
       const msg = err instanceof Error ? err.message : 'Engine turn execution failed.';
       finishedStatus = aborted ? 'cancelled' : 'failed';
       this.finalizeAssistantMessage(chatId, assistantMessage, {
-        content: mapper.text,
+        content: lastTurnText,
         status: finishedStatus,
-        steps: mapper.steps,
+        steps: lastTurnSteps,
+        blocks: lastTurnBlocks,
         ...(finishedStatus === 'cancelled' ? {} : { error: msg }),
       });
       if (finishedStatus === 'cancelled') {
@@ -331,7 +336,6 @@ export class ChatService {
         emitAndRecord({ type: 'run_failed', chatId, messageId: assistantMessageId, error: msg });
       }
     } finally {
-      unsubscribe?.();
       activeSession?.setUiHandler(null);
       this.activeSessionsByChat.delete(chatId);
       this.runManager.finishRun(run.runId, finishedStatus);
@@ -391,13 +395,14 @@ export class ChatService {
   private finalizeAssistantMessage(
     chatId: string,
     base: ChatMessage,
-    update: Pick<ChatMessage, 'content' | 'status' | 'steps' | 'error'>,
+    update: Pick<ChatMessage, 'content' | 'status' | 'steps' | 'blocks' | 'error'>,
   ): void {
     this.store.updateMessage(chatId, {
       ...base,
       content: update.content,
       status: update.status,
       steps: update.steps,
+      blocks: update.blocks,
       error: update.error,
     });
   }

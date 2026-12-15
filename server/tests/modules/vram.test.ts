@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createHarnessServer } from '../../src/bootstrap.js';
-import type { ModelRuntimeAdapter, RunningModelHandle } from '../../src/core/extensions/contracts.js';
-import type { ProcessTreeController } from '../../src/core/ports/runtimePort.js';
+import type {
+  ModelRuntimeAdapter,
+  ProcessTreeController,
+  RunningModelHandle,
+} from '../../src/core/ports/runtimePort.js';
 import type { GpuTelemetryPort } from '../../src/core/ports/vramPort.js';
 
 describe('VRAM module', () => {

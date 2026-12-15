@@ -1,6 +1,24 @@
-import type { Model } from '@signature-harness/ai';
+export interface EngineModelCost {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+}
 
-export type EngineModelDescriptor = Model<'openai-completions'>;
+export type EngineModelInputModality = 'text' | 'image';
+
+export interface EngineModelDescriptor {
+  id: string;
+  name: string;
+  api: string;
+  provider: string;
+  baseUrl: string;
+  reasoning: boolean;
+  input: EngineModelInputModality[];
+  cost: EngineModelCost;
+  contextWindow: number;
+  maxTokens: number;
+}
 
 export interface InferenceSlotOptions {
   signal?: AbortSignal;

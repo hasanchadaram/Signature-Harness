@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { RuntimeEventBus } from '../../src/core/events/eventBus.js';
-import type { ModelRuntimeAdapter, ServerExtensionModule } from '../../src/core/extensions/contracts.js';
+import type { ServerExtensionModule } from '../../src/core/extensions/contracts.js';
 import { ModelRuntimeRegistry, ServerExtensionRegistry } from '../../src/core/extensions/registry.js';
+import {
+  isConfigInspectableRuntimeAdapter,
+  type ModelRuntimeAdapter,
+} from '../../src/core/ports/runtimePort.js';
 
 describe('Core registries and RuntimeEventBus', () => {
   it('publishes typed events and supports unsubscription', () => {
@@ -40,5 +44,22 @@ describe('Core registries and RuntimeEventBus', () => {
     expect(registry.get('llama-cpp')).toBe(fakeAdapter);
     expect(registry.listTypes()).toEqual(['llama-cpp']);
     expect(() => registry.register(fakeAdapter)).toThrow(/already registered/i);
+  });
+
+  it('narrows optional ConfigInspectableRuntimeAdapter capabilities cleanly', async () => {
+    const plain = { runtimeType: 'llama-cpp' } as ModelRuntimeAdapter;
+    const inspectable = {
+      runtimeType: 'basalt',
+      inspectConfig: async (configPath: string) => ({ configPath }),
+    } as unknown as ModelRuntimeAdapter;
+
+    expect(isConfigInspectableRuntimeAdapter(undefined)).toBe(false);
+    expect(isConfigInspectableRuntimeAdapter(plain)).toBe(false);
+    expect(isConfigInspectableRuntimeAdapter(inspectable)).toBe(true);
+    if (isConfigInspectableRuntimeAdapter(inspectable)) {
+      await expect(inspectable.inspectConfig('basalt.json')).resolves.toEqual({
+        configPath: 'basalt.json',
+      });
+    }
   });
 });

@@ -1,16 +1,33 @@
 import type {
+  ChatMessageBlock,
   ChatStreamEvent,
   ContextUsage,
+  ExecutionStep,
   PiRuntimeInfo,
   PiSlashCommand,
   PiThinkingLevel,
   PiUiPrompt,
   PiUiPromptResponse,
 } from '@signature-harness/contracts';
-import type { AgentSessionEvent } from '@signature-harness/engine';
 import type { EngineModelDescriptor } from './inferenceSchedulerPort.js';
 
-export type EngineSessionEventListener = (event: AgentSessionEvent) => void;
+export type EngineStreamEventEmit = (event: ChatStreamEvent) => void;
+
+export interface EngineTurnRequest {
+  messageId: string;
+  content: string;
+  contextWindow: number | null;
+  onEvent: EngineStreamEventEmit;
+}
+
+export interface EngineTurnResult {
+  text: string;
+  steps: ExecutionStep[];
+  blocks?: ChatMessageBlock[];
+  error: string | null;
+  aborted: boolean;
+  failedWithException?: boolean;
+}
 
 export interface EngineUiHandler {
   onStatus(key: string, text: string | undefined): void;
@@ -34,10 +51,9 @@ export interface EngineSessionPort {
   readonly cwd: string;
   readonly sessionFile: string | undefined;
   readonly isAlive: boolean;
-  subscribe(listener: EngineSessionEventListener): () => void;
   setUiHandler(handler: EngineUiHandler | null): void;
   syncModel(model: EngineModelDescriptor, thinkingLevel: PiThinkingLevel): Promise<void>;
-  prompt(content: string): Promise<void>;
+  runTurn(request: EngineTurnRequest): Promise<EngineTurnResult>;
   steer(content: string): Promise<void>;
   followUp(content: string): Promise<void>;
   clearQueue(): { steering: string[]; followUp: string[] };
@@ -54,5 +70,3 @@ export interface EngineSessionPoolPort {
   reapIdle(): Promise<void>;
   disposeAll(): Promise<void>;
 }
-
-export type EngineStreamEventEmit = (event: ChatStreamEvent) => void;

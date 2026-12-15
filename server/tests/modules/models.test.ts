@@ -6,12 +6,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { BasaltRuntimeAdapter } from '../../src/adapters/runtimes/basaltAdapter.js';
 import { MAX_CONFIG_FILE_BYTES } from '../../src/adapters/runtimes/runtimeUtils.js';
 import { createHarnessServer } from '../../src/bootstrap.js';
+import type { BusyGuard } from '../../src/core/extensions/contracts.js';
 import type {
-  BusyGuard,
+  BasaltConfigInspectableAdapter,
+  ModelDirectoryScannerPort,
   ModelRuntimeAdapter,
+  ProcessTreeController,
   RunningModelHandle,
-} from '../../src/core/extensions/contracts.js';
-import type { ModelDirectoryScannerPort, ProcessTreeController } from '../../src/core/ports/runtimePort.js';
+} from '../../src/core/ports/runtimePort.js';
 import type { GpuTelemetryPort } from '../../src/core/ports/vramPort.js';
 import type { WsSocketLike } from '../../src/adapters/transport/wsHub.js';
 
@@ -270,7 +272,7 @@ describe('Models module', () => {
   it('supports Basalt build/profile CRUD, config inspection, and apiModelId/consoleUrl propagation', async () => {
     const fake = createFakeDeps();
     const realBasalt = new BasaltRuntimeAdapter(fake.processTree);
-    const basaltAdapter: ModelRuntimeAdapter = {
+    const basaltAdapter: ModelRuntimeAdapter & BasaltConfigInspectableAdapter = {
       runtimeType: 'basalt',
       validateBuild: vi.fn(async () => ({ valid: true, detectedVersion: 'v0.7.3' })),
       validateProfile: (profile) => realBasalt.validateProfile(profile),

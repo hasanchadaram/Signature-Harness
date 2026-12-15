@@ -4,7 +4,7 @@ import type {
   WsCommandHandler,
   WsCommandRegistrar,
   WsConnection,
-} from '../../core/extensions/contracts.js';
+} from '../../core/ports/transportPort.js';
 
 export interface WsSocketLike {
   readonly OPEN: number;

@@ -20,18 +20,35 @@ import type {
   ModelRuntime,
 } from '@signature-harness/engine';
 import type {
-  EngineSessionEventListener,
   EngineSessionPort,
+  EngineTurnRequest,
+  EngineTurnResult,
   EngineUiHandler,
 } from '../../core/ports/engineSessionPort.js';
 import type { EngineModelDescriptor } from '../../core/ports/inferenceSchedulerPort.js';
 import { LOCAL_PROVIDER_ID } from '../../core/runtime/inferenceScheduler.js';
+import { EngineTurnEventMapper } from './eventMapper.js';
 
 export type EngineStreamSimpleFn = (
   model: Model<Api>,
   context: TranscriptContext,
   options?: SimpleStreamOptions,
 ) => AssistantMessageEventStream;
+
+function toAiModel(model: EngineModelDescriptor, providerId: string): Model<Api> {
+  return {
+    id: model.id,
+    name: model.name,
+    api: model.api as Api,
+    provider: providerId,
+    baseUrl: model.baseUrl,
+    reasoning: model.reasoning,
+    input: model.input,
+    cost: model.cost,
+    contextWindow: model.contextWindow,
+    maxTokens: model.maxTokens,
+  };
+}
 
 export class InProcessEngineSession implements EngineSessionPort {
   readonly chatId: string;
@@ -40,8 +57,7 @@ export class InProcessEngineSession implements EngineSessionPort {
   private readonly session: AgentSession;
   private readonly modelRuntime: ModelRuntime;
   private readonly streamSimpleOverride?: EngineStreamSimpleFn;
-  private readonly listeners = new Set<EngineSessionEventListener>();
-  private readonly unsubSession: () => void;
+  private activeTurnUnsub: (() => void) | null = null;
   private uiHandler: EngineUiHandler | null = null;
   private lastModelSignature: string | null = null;
   private alive = true;
@@ -59,15 +75,6 @@ export class InProcessEngineSession implements EngineSessionPort {
     this.session = session;
     this.modelRuntime = modelRuntime;
     this.streamSimpleOverride = streamSimpleOverride;
-    this.unsubSession = session.subscribe((event) => {
-      for (const listener of Array.from(this.listeners)) {
-        try {
-          listener(event);
-        } catch {
-          // Listener failure must not break other listeners or the server event loop.
-        }
-      }
-    });
   }
 
   static async create(options: {
@@ -107,20 +114,17 @@ export class InProcessEngineSession implements EngineSessionPort {
     return this.alive && !this.disposed;
   }
 
-  subscribe(listener: EngineSessionEventListener): () => void {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
-  }
-
   setUiHandler(handler: EngineUiHandler | null): void {
     this.uiHandler = handler;
   }
 
   async syncModel(model: EngineModelDescriptor, thinkingLevel: PiThinkingLevel): Promise<void> {
+    const providerId = model.provider || LOCAL_PROVIDER_ID;
+    const api = model.api as Api;
     const signature = JSON.stringify({
       id: model.id,
+      provider: providerId,
+      api: model.api,
       baseUrl: model.baseUrl,
       contextWindow: model.contextWindow,
       maxTokens: model.maxTokens,
@@ -129,16 +133,16 @@ export class InProcessEngineSession implements EngineSessionPort {
     });
 
     if (signature !== this.lastModelSignature) {
-      this.modelRuntime.registerProvider(LOCAL_PROVIDER_ID, {
+      this.modelRuntime.registerProvider(providerId, {
         name: 'Signature Local',
         baseUrl: model.baseUrl,
         apiKey: 'local',
-        api: 'openai-completions',
+        api,
         models: [
           {
             id: model.id,
             name: model.name,
-            api: 'openai-completions',
+            api,
             baseUrl: model.baseUrl,
             reasoning: model.reasoning,
             input: model.input,
@@ -150,7 +154,7 @@ export class InProcessEngineSession implements EngineSessionPort {
         ...(this.streamSimpleOverride ? { streamSimple: this.streamSimpleOverride } : {}),
       });
 
-      const resolved = this.modelRuntime.getModel(LOCAL_PROVIDER_ID, model.id) ?? model;
+      const resolved = this.modelRuntime.getModel(providerId, model.id) ?? toAiModel(model, providerId);
       await this.session.setModel(resolved);
       this.lastModelSignature = signature;
     }
@@ -158,8 +162,42 @@ export class InProcessEngineSession implements EngineSessionPort {
     this.session.setThinkingLevel(thinkingLevel);
   }
 
-  async prompt(content: string): Promise<void> {
-    await this.session.prompt(content);
+  async runTurn(request: EngineTurnRequest): Promise<EngineTurnResult> {
+    const mapper = new EngineTurnEventMapper(this.chatId, request.messageId, {
+      contextWindow: request.contextWindow,
+    });
+    const unsub = this.session.subscribe((rawEvent) => {
+      const mapped = mapper.mapEvent(rawEvent);
+      for (const ev of mapped) {
+        try {
+          request.onEvent(ev);
+        } catch {
+          // Listener failure must not break event mapping or the session turn.
+        }
+      }
+    });
+    this.activeTurnUnsub = unsub;
+
+    let thrownError: string | null = null;
+    try {
+      await this.session.prompt(request.content);
+    } catch (err) {
+      thrownError = err instanceof Error ? err.message : 'Engine turn execution failed.';
+    } finally {
+      unsub();
+      if (this.activeTurnUnsub === unsub) {
+        this.activeTurnUnsub = null;
+      }
+    }
+
+    return {
+      text: mapper.text,
+      steps: mapper.steps,
+      blocks: mapper.blocks,
+      error: mapper.error ?? thrownError,
+      aborted: mapper.wasAborted,
+      ...(thrownError ? { failedWithException: true } : {}),
+    };
   }
 
   async steer(content: string): Promise<void> {
@@ -217,8 +255,8 @@ export class InProcessEngineSession implements EngineSessionPort {
     this.disposed = true;
     this.alive = false;
     this.uiHandler = null;
-    this.unsubSession();
-    this.listeners.clear();
+    this.activeTurnUnsub?.();
+    this.activeTurnUnsub = null;
 
     if (this.session.extensionRunner.hasHandlers('session_shutdown')) {
       let timer: NodeJS.Timeout | undefined;

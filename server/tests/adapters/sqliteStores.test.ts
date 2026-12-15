@@ -65,12 +65,35 @@ describe('SQLite stores (node:sqlite)', () => {
       content: 'Done!',
       status: 'completed',
       steps: [{ id: 's-1', kind: 'thinking', label: 'Think', status: 'completed' }],
+      blocks: [
+        { id: 'trace-1', type: 'trace', steps: [{ id: 's-1', kind: 'thinking', label: 'Think', status: 'completed' }] },
+        { id: 'text-1', type: 'text', content: 'Intermediate note.' },
+        { id: 'text-2', type: 'text', content: 'Done!' },
+      ],
       createdAt: '2026-12-13T10:00:01Z',
     });
 
+    // Legacy row without blocks_json continues to load cleanly
+    chatStore.appendMessage(chat.id, {
+      id: 'm-3',
+      role: 'assistant',
+      content: 'Legacy reply',
+      status: 'completed',
+      steps: [{ id: 's-legacy', kind: 'tool_call', label: 'read', toolName: 'read', status: 'completed' }],
+      createdAt: '2026-12-13T10:00:02Z',
+    });
+
     const loaded = chatStore.getChat(chat.id);
-    expect(loaded?.messages.map((m) => m.content)).toEqual(['Hello', 'Done!']);
+    expect(loaded?.messages.map((m) => m.content)).toEqual(['Hello', 'Done!', 'Legacy reply']);
     expect(loaded?.messages[1].steps?.[0].label).toBe('Think');
+    expect(loaded?.messages[1].blocks).toHaveLength(3);
+    expect(loaded?.messages[1].blocks?.[1]).toEqual({
+      id: 'text-1',
+      type: 'text',
+      content: 'Intermediate note.',
+    });
+    expect(loaded?.messages[2].blocks).toBeUndefined();
+    expect(loaded?.messages[2].steps?.[0].id).toBe('s-legacy');
     db.close();
   });
 });

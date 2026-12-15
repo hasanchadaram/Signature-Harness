@@ -16,7 +16,6 @@ import { WsHub } from './adapters/transport/wsHub.js';
 import { loadServerConfig } from './config.js';
 import { RuntimeEventBus } from './core/events/eventBus.js';
 import type {
-  ModelRuntimeAdapter,
   ServerConfig,
   ServerExtensionContext,
   ServerExtensionModule,
@@ -29,7 +28,11 @@ import {
 import type { EngineSessionPoolPort } from './core/ports/engineSessionPort.js';
 import type { InferenceSchedulerPort } from './core/ports/inferenceSchedulerPort.js';
 import type { RunManagerPort } from './core/ports/runManagerPort.js';
-import type { ModelDirectoryScannerPort, ProcessTreeController } from './core/ports/runtimePort.js';
+import type {
+  ModelDirectoryScannerPort,
+  ModelRuntimeAdapter,
+  ProcessTreeController,
+} from './core/ports/runtimePort.js';
 import type { GpuTelemetryPort } from './core/ports/vramPort.js';
 import { RunManager } from './core/runs/runManager.js';
 import { LocalInferenceScheduler } from './core/runtime/inferenceScheduler.js';

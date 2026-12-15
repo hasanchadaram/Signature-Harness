@@ -17,13 +17,14 @@ import {
 import { parseBasaltConfigJson } from '../../core/domain/basaltConfigParser.js';
 import { NotFoundError, ServiceUnavailableError, ValidationError } from '../../core/errors.js';
 import type {
+  BasaltConfigInspectableAdapter,
   BuildProbeResult,
   ModelRuntimeAdapter,
+  ProcessTreeController,
   ProfilePreviewMetadata,
   RunningModelHandle,
   RuntimeLoadHooks,
-} from '../../core/extensions/contracts.js';
-import type { ProcessTreeController } from '../../core/ports/runtimePort.js';
+} from '../../core/ports/runtimePort.js';
 import {
   allocateLoopbackPort,
   attachLineStream,
@@ -92,7 +93,7 @@ async function resolveBasaltInstallRoot(exePath: string): Promise<string | null>
   return null;
 }
 
-export class BasaltRuntimeAdapter implements ModelRuntimeAdapter {
+export class BasaltRuntimeAdapter implements ModelRuntimeAdapter, BasaltConfigInspectableAdapter {
   readonly runtimeType = 'basalt';
   private readonly processTree: ProcessTreeController;
   private readonly processes = new Map<number, ChildProcess>();

@@ -72,6 +72,12 @@ const MIGRATIONS: Migration[] = [
       );
     `,
   },
+  {
+    version: 2,
+    sql: `
+      ALTER TABLE chat_messages ADD COLUMN blocks_json TEXT;
+    `,
+  },
 ];
 
 export function openDatabase(dbPath: string): DatabaseSync {

@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type {
   ChatConfigUpdate,
   ChatMessage,
+  ChatMessageBlock,
   ChatSummary,
   ChatThread,
   ExecutionStep,
@@ -29,6 +30,7 @@ interface MessageRow {
   content: string;
   status: string | null;
   steps_json: string | null;
+  blocks_json: string | null;
   error: string | null;
   created_at: string;
 }
@@ -41,6 +43,7 @@ function mapMessage(row: MessageRow): ChatMessage {
     createdAt: row.created_at,
     ...(row.status ? { status: row.status as RunStatus } : {}),
     ...(row.steps_json ? { steps: JSON.parse(row.steps_json) as ExecutionStep[] } : {}),
+    ...(row.blocks_json ? { blocks: JSON.parse(row.blocks_json) as ChatMessageBlock[] } : {}),
     ...(row.error ? { error: row.error } : {}),
   };
 }
@@ -150,8 +153,8 @@ export class SqliteChatStore implements ChatStorePort {
     const nextSeq = (row?.max_seq ?? 0) + 1;
     this.db
       .prepare(
-        `INSERT INTO chat_messages (id, chat_id, seq, role, content, status, steps_json, error, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO chat_messages (id, chat_id, seq, role, content, status, steps_json, blocks_json, error, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         message.id,
@@ -161,6 +164,7 @@ export class SqliteChatStore implements ChatStorePort {
         message.content,
         message.status ?? null,
         message.steps ? JSON.stringify(message.steps) : null,
+        message.blocks && message.blocks.length > 0 ? JSON.stringify(message.blocks) : null,
         message.error ?? null,
         message.createdAt,
       );
@@ -171,13 +175,14 @@ export class SqliteChatStore implements ChatStorePort {
     this.db
       .prepare(
         `UPDATE chat_messages
-         SET content = ?, status = ?, steps_json = ?, error = ?
+         SET content = ?, status = ?, steps_json = ?, blocks_json = ?, error = ?
          WHERE id = ? AND chat_id = ?`,
       )
       .run(
         message.content,
         message.status ?? null,
         message.steps ? JSON.stringify(message.steps) : null,
+        message.blocks && message.blocks.length > 0 ? JSON.stringify(message.blocks) : null,
         message.error ?? null,
         message.id,
         chatId,

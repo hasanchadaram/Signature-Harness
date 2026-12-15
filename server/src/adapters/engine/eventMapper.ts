@@ -1,9 +1,10 @@
 import type {
+  ChatMessageBlock,
   ChatStreamEvent,
-  ContextUsage,
   ExecutionStep,
 } from '@signature-harness/contracts';
 import type { AgentSessionEvent } from '@signature-harness/engine';
+import { buildContextUsage } from '../../core/domain/contextUsage.js';
 
 export const MAX_STREAM_STEP_OUTPUT_CHARS = 16_384;
 export const MAX_FINAL_STEP_OUTPUT_CHARS = 32_768;
@@ -37,17 +38,6 @@ export function calculateContextTokens(usage: unknown): number | null {
     typeof u.cacheWrite === 'number' && Number.isFinite(u.cacheWrite) ? u.cacheWrite : 0;
   const sum = input + output + cacheRead + cacheWrite;
   return sum > 0 ? sum : null;
-}
-
-export function buildContextUsage(
-  tokens: number | null,
-  contextWindow: number | null,
-): ContextUsage {
-  const percent =
-    tokens !== null && contextWindow !== null && contextWindow > 0
-      ? Math.round((tokens / contextWindow) * 1000) / 10
-      : null;
-  return { tokens, contextWindow, percent };
 }
 
 function truncateTailText(text: string, maxChars: number): string {
@@ -130,11 +120,21 @@ export class EngineTurnEventMapper {
   private readonly toolUpdateThrottleMs: number;
   private readonly now: () => number;
   private readonly stepsById = new Map<string, ExecutionStep>();
+  private readonly messageBlocks: ChatMessageBlock[] = [];
+  private readonly stepBlockIndexById = new Map<string, number>();
+  private readonly textBlockIndexById = new Map<string, number>();
   private readonly toolStartTimes = new Map<string, number>();
   private readonly lastToolUpdateEmitAt = new Map<string, number>();
   private thinkingCounter = 0;
+  private traceCounter = 0;
+  private textCounter = 0;
+  private compactionCounter = 0;
+  private retryCounter = 0;
   private activeThinkingId: string | null = null;
-  private accumulatedText = '';
+  private activeCompactionId: string | null = null;
+  private activeRetryId: string | null = null;
+  private activeTextBlockId: string | null = null;
+  private pendingLeadingText = '';
   private lastContextTokens: number | null = null;
   private failedError: string | null = null;
   private sawSettled = false;
@@ -149,11 +149,23 @@ export class EngineTurnEventMapper {
   }
 
   get text(): string {
-    return this.accumulatedText;
+    for (let i = this.messageBlocks.length - 1; i >= 0; i -= 1) {
+      const block = this.messageBlocks[i];
+      if (block.type === 'text' && block.content.trim().length > 0) {
+        return block.content;
+      }
+    }
+    return '';
   }
 
   get steps(): ExecutionStep[] {
     return Array.from(this.stepsById.values());
+  }
+
+  get blocks(): ChatMessageBlock[] {
+    return this.messageBlocks.map((block) =>
+      block.type === 'trace' ? { ...block, steps: [...block.steps] } : { ...block },
+    );
   }
 
   get error(): string | null {
@@ -180,15 +192,21 @@ export class EngineTurnEventMapper {
         const ame = raw.assistantMessageEvent as unknown as Record<string, unknown> | undefined;
         if (!ame || typeof ame.type !== 'string') break;
 
-        if (ame.type === 'text_delta' && typeof ame.delta === 'string') {
-          this.accumulatedText += ame.delta;
-          out.push({
-            type: 'token_delta',
-            chatId: this.chatId,
-            messageId: this.messageId,
-            delta: ame.delta,
-          });
+        if (ame.type === 'text_start' || ame.type === 'text_end') {
+          this.closeActiveTextBlock();
+        } else if (ame.type === 'text_delta' && typeof ame.delta === 'string') {
+          const recorded = this.recordTextDelta(ame.delta);
+          if (recorded) {
+            out.push({
+              type: 'token_delta',
+              chatId: this.chatId,
+              messageId: this.messageId,
+              blockId: recorded.blockId,
+              delta: recorded.delta,
+            });
+          }
         } else if (ame.type === 'thinking_start') {
+          this.closeActiveTextBlock();
           this.thinkingCounter += 1;
           const stepId = `thinking-${this.thinkingCounter}`;
           this.activeThinkingId = stepId;
@@ -199,7 +217,7 @@ export class EngineTurnEventMapper {
             detail: '',
             status: 'running',
           };
-          this.stepsById.set(stepId, step);
+          this.recordStep(step);
           out.push({
             type: 'step_updated',
             chatId: this.chatId,
@@ -208,6 +226,7 @@ export class EngineTurnEventMapper {
           });
         } else if (ame.type === 'thinking_delta' && typeof ame.delta === 'string') {
           if (!this.activeThinkingId) {
+            this.closeActiveTextBlock();
             this.thinkingCounter += 1;
             this.activeThinkingId = `thinking-${this.thinkingCounter}`;
             const step: ExecutionStep = {
@@ -217,10 +236,14 @@ export class EngineTurnEventMapper {
               detail: '',
               status: 'running',
             };
-            this.stepsById.set(this.activeThinkingId, step);
+            this.recordStep(step);
           }
           const current = this.stepsById.get(this.activeThinkingId)!;
-          current.detail = `${current.detail ?? ''}${ame.delta}`;
+          const updated: ExecutionStep = {
+            ...current,
+            detail: `${current.detail ?? ''}${ame.delta}`,
+          };
+          this.recordStep(updated);
           out.push({
             type: 'thinking_delta',
             chatId: this.chatId,
@@ -241,7 +264,7 @@ export class EngineTurnEventMapper {
                 ...(boundedDetail !== undefined ? { detail: boundedDetail } : {}),
                 status: 'completed',
               };
-              this.stepsById.set(current.id, completed);
+              this.recordStep(completed);
               out.push({
                 type: 'step_updated',
                 chatId: this.chatId,
@@ -261,6 +284,7 @@ export class EngineTurnEventMapper {
       }
 
       case 'tool_execution_start': {
+        this.closeActiveTextBlock();
         const currentTime = this.now();
         const toolCallId = String(raw.toolCallId ?? `tool-${currentTime}`);
         const toolName = String(raw.toolName ?? 'tool');
@@ -273,7 +297,7 @@ export class EngineTurnEventMapper {
           argsSummary: summarizeToolArgs(toolName, raw.args),
           status: 'running',
         };
-        this.stepsById.set(toolCallId, step);
+        this.recordStep(step);
         out.push({
           type: 'step_updated',
           chatId: this.chatId,
@@ -295,7 +319,7 @@ export class EngineTurnEventMapper {
           ...existing,
           output,
         };
-        this.stepsById.set(toolCallId, updated);
+        this.recordStep(updated);
         const currentTime = this.now();
         const lastEmit = this.lastToolUpdateEmitAt.get(toolCallId);
         if (lastEmit !== undefined && currentTime - lastEmit < this.toolUpdateThrottleMs) {
@@ -342,7 +366,7 @@ export class EngineTurnEventMapper {
           ...(output ? { output } : {}),
           ...(diff ? { diff } : {}),
         };
-        this.stepsById.set(updated.id, updated);
+        this.recordStep(updated);
         out.push({
           type: 'step_updated',
           chatId: this.chatId,
@@ -353,14 +377,17 @@ export class EngineTurnEventMapper {
       }
 
       case 'compaction_start': {
+        this.closeActiveTextBlock();
+        const stepId = `compaction-${++this.compactionCounter}`;
+        this.activeCompactionId = stepId;
         const step: ExecutionStep = {
-          id: 'compaction-active',
+          id: stepId,
           kind: 'compaction',
           label: 'Compacting context',
           detail: `Reason: ${String(raw.reason ?? 'threshold')}`,
           status: 'running',
         };
-        this.stepsById.set(step.id, step);
+        this.recordStep(step);
         out.push({
           type: 'step_updated',
           chatId: this.chatId,
@@ -371,9 +398,11 @@ export class EngineTurnEventMapper {
       }
 
       case 'compaction_end': {
-        const prev = this.stepsById.get('compaction-active');
+        const stepId = this.activeCompactionId ?? `compaction-${++this.compactionCounter}`;
+        this.activeCompactionId = null;
+        const prev = this.stepsById.get(stepId);
         const step: ExecutionStep = {
-          id: 'compaction-active',
+          id: stepId,
           kind: 'compaction',
           label: raw.aborted ? 'Compaction aborted' : 'Context compacted',
           detail: raw.errorMessage
@@ -381,7 +410,7 @@ export class EngineTurnEventMapper {
             : (prev?.detail ?? 'Completed compaction'),
           status: raw.errorMessage ? 'failed' : 'completed',
         };
-        this.stepsById.set(step.id, step);
+        this.recordStep(step);
         out.push({
           type: 'step_updated',
           chatId: this.chatId,
@@ -400,14 +429,17 @@ export class EngineTurnEventMapper {
       }
 
       case 'auto_retry_start': {
+        this.closeActiveTextBlock();
+        const stepId = `retry-${++this.retryCounter}`;
+        this.activeRetryId = stepId;
         const step: ExecutionStep = {
-          id: `retry-${String(raw.attempt ?? 1)}`,
+          id: stepId,
           kind: 'retry',
           label: `Retry attempt ${String(raw.attempt ?? 1)}/${String(raw.maxAttempts ?? '?')}`,
           detail: typeof raw.errorMessage === 'string' ? raw.errorMessage : undefined,
           status: 'running',
         };
-        this.stepsById.set(step.id, step);
+        this.recordStep(step);
         out.push({
           type: 'step_updated',
           chatId: this.chatId,
@@ -419,7 +451,8 @@ export class EngineTurnEventMapper {
 
       case 'auto_retry_end': {
         const attempt = String(raw.attempt ?? 1);
-        const stepId = `retry-${attempt}`;
+        const stepId = this.activeRetryId ?? `retry-${attempt}`;
+        this.activeRetryId = null;
         const prev = this.stepsById.get(stepId);
         const step: ExecutionStep = {
           id: stepId,
@@ -428,7 +461,7 @@ export class EngineTurnEventMapper {
           detail: typeof raw.finalError === 'string' ? raw.finalError : prev?.detail,
           status: raw.success ? 'completed' : 'failed',
         };
-        this.stepsById.set(stepId, step);
+        this.recordStep(step);
         out.push({
           type: 'step_updated',
           chatId: this.chatId,
@@ -454,6 +487,7 @@ export class EngineTurnEventMapper {
           | { role?: unknown; stopReason?: unknown; usage?: unknown }
           | undefined;
         if (message?.role !== 'assistant') break;
+        this.closeActiveTextBlock();
         if (message.stopReason === 'aborted' || message.stopReason === 'error') break;
         const tokens = calculateContextTokens(message.usage);
         if (tokens !== null) {
@@ -475,5 +509,65 @@ export class EngineTurnEventMapper {
     }
 
     return out;
+  }
+
+  private closeActiveTextBlock(): void {
+    this.activeTextBlockId = null;
+    this.pendingLeadingText = '';
+  }
+
+  private recordStep(step: ExecutionStep): void {
+    this.stepsById.set(step.id, step);
+    const existingBlockIndex = this.stepBlockIndexById.get(step.id);
+    if (existingBlockIndex !== undefined) {
+      const block = this.messageBlocks[existingBlockIndex];
+      if (block?.type === 'trace') {
+        const stepIndex = block.steps.findIndex((s) => s.id === step.id);
+        if (stepIndex !== -1) {
+          block.steps[stepIndex] = step;
+          return;
+        }
+      }
+    }
+
+    const lastIndex = this.messageBlocks.length - 1;
+    const lastBlock = lastIndex >= 0 ? this.messageBlocks[lastIndex] : undefined;
+    if (lastBlock?.type === 'trace') {
+      lastBlock.steps.push(step);
+      this.stepBlockIndexById.set(step.id, lastIndex);
+      return;
+    }
+
+    const newIndex = this.messageBlocks.length;
+    this.messageBlocks.push({
+      id: `trace-${++this.traceCounter}`,
+      type: 'trace',
+      steps: [step],
+    });
+    this.stepBlockIndexById.set(step.id, newIndex);
+  }
+
+  private recordTextDelta(delta: string): { blockId: string; delta: string } | null {
+    if (this.activeTextBlockId === null) {
+      this.pendingLeadingText += delta;
+      if (this.pendingLeadingText.trim().length === 0) {
+        return null;
+      }
+      const blockId = `text-${++this.textCounter}`;
+      const emitted = this.pendingLeadingText;
+      this.pendingLeadingText = '';
+      this.activeTextBlockId = blockId;
+      const index = this.messageBlocks.length;
+      this.messageBlocks.push({ id: blockId, type: 'text', content: emitted });
+      this.textBlockIndexById.set(blockId, index);
+      return { blockId, delta: emitted };
+    }
+
+    const index = this.textBlockIndexById.get(this.activeTextBlockId);
+    if (index === undefined) return null;
+    const block = this.messageBlocks[index];
+    if (block?.type !== 'text') return null;
+    this.messageBlocks[index] = { ...block, content: `${block.content}${delta}` };
+    return { blockId: this.activeTextBlockId, delta };
   }
 }

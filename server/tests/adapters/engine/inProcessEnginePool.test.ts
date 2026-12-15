@@ -1,12 +1,12 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { ChatStreamEvent } from '@signature-harness/contracts';
 import {
   type AssistantMessage,
   createAssistantMessageEventStream,
   type ToolCall,
 } from '@signature-harness/ai';
-import type { AgentSessionEvent } from '@signature-harness/engine';
 import { afterEach, describe, expect, it } from 'vitest';
 import { InProcessEnginePool } from '../../../src/adapters/engine/inProcessEnginePool.js';
 import type { EngineStreamSimpleFn } from '../../../src/adapters/engine/inProcessEngineSession.js';
@@ -40,9 +40,8 @@ function makeTempConfig(): {
     agentDir,
     sessionDir,
     defaultWorkspace: workspaceDir,
-    staticWebDir: path.join(rootDir, 'static'),
-    sessionIdleTtlMs: 60_000,
-    maxActiveEngineSessions: 4,
+    webDistDir: path.join(rootDir, 'web-dist'),
+    defaultSearchDirs: [],
   };
   return { config, rootDir, workspaceDir };
 }
@@ -176,15 +175,27 @@ describe('InProcessEnginePool + InProcessEngineSession', () => {
       const session = await pool.acquire({ chatId: 'chat-1', cwd: workspaceDir });
       expect(process.cwd()).toBe(cwdBefore);
 
-      const events: AgentSessionEvent[] = [];
-      session.subscribe((ev) => events.push(ev));
-
+      const events: ChatStreamEvent[] = [];
       await session.syncModel(makeModel(), 'low');
-      await session.prompt('Read hello.txt');
+      const turn = await session.runTurn({
+        messageId: 'msg-1',
+        content: 'Read hello.txt',
+        contextWindow: 32_768,
+        onEvent: (ev) => events.push(ev),
+      });
 
+      expect(turn.text).toBe('Read file successfully.');
+      expect(turn.error).toBeNull();
+      expect(turn.aborted).toBe(false);
       expect(seenToolResults[0]).toContain('signature-harness-0.1.0');
       expect(
-        events.some((e) => e.type === 'tool_execution_end' && e.toolName === 'read' && !e.isError),
+        events.some(
+          (e) =>
+            e.type === 'step_updated' &&
+            e.step.toolName === 'read' &&
+            e.step.status === 'completed' &&
+            !e.step.isError,
+        ),
       ).toBe(true);
 
       const sessionFile = session.sessionFile;
@@ -201,7 +212,12 @@ describe('InProcessEnginePool + InProcessEngineSession', () => {
         }),
         'medium',
       );
-      await session.prompt('Confirm swap');
+      await session.runTurn({
+        messageId: 'msg-2',
+        content: 'Confirm swap',
+        contextWindow: 32_768,
+        onEvent: () => {},
+      });
       expect(observedModels).toEqual([
         'local-model-1@http://127.0.0.1:18083/v1',
         'local-model-1@http://127.0.0.1:18083/v1',
@@ -291,12 +307,22 @@ describe('InProcessEnginePool + InProcessEngineSession', () => {
         },
       });
 
-      await session.prompt('ask');
+      await session.runTurn({
+        messageId: 'msg-ask',
+        content: 'ask',
+        contextWindow: 32_768,
+        onEvent: () => {},
+      });
       expect(promptsSeen).toEqual(['confirm:Apply change?']);
       expect(seenSystemPrompts[0]).toContain('CONFIRM=true');
 
       // Throwing extension emits error notification without crashing turn
-      await session.prompt('boom');
+      await session.runTurn({
+        messageId: 'msg-boom',
+        content: 'boom',
+        contextWindow: 32_768,
+        onEvent: () => {},
+      });
       expect(
         notifications.some(
           (n) => n.notifyType === 'error' && n.message.includes('Simulated extension failure'),

@@ -6,14 +6,16 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import { ZodError } from 'zod';
 import { AppError } from '../../core/errors.js';
 import type {
-  HttpReplyLike,
-  HttpRequestLike,
-  HttpRouteHandler,
-  RouteRegistrar,
   ServerConfig,
   ServerExtensionContext,
 } from '../../core/extensions/contracts.js';
 import type { ServerExtensionRegistry } from '../../core/extensions/registry.js';
+import type {
+  HttpReplyLike,
+  HttpRequestLike,
+  HttpRouteHandler,
+  RouteRegistrar,
+} from '../../core/ports/transportPort.js';
 import type { WsHub } from './wsHub.js';
 
 function adaptRequest(req: FastifyRequest): HttpRequestLike {

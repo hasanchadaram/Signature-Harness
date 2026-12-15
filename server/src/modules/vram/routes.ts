@@ -1,9 +1,9 @@
 import { z } from 'zod';
+import type { ServerExtensionContext } from '../../core/extensions/contracts.js';
 import type {
   RouteRegistrar,
-  ServerExtensionContext,
   WsCommandRegistrar,
-} from '../../core/extensions/contracts.js';
+} from '../../core/ports/transportPort.js';
 import type { VramService } from './vramService.js';
 
 const unloadSchema = z.object({
