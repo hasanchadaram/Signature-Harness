@@ -1,0 +1,211 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --sh-canvas: #0d0f14;
+  --sh-rail: #12151c;
+  --sh-surface: #171b24;
+  --sh-elevated: #1f2430;
+  --sh-well: #090b0f;
+
+  --sh-border-subtle: rgba(255, 255, 255, 0.06);
+  --sh-border-default: rgba(255, 255, 255, 0.11);
+  --sh-border-strong: rgba(255, 255, 255, 0.22);
+
+  --sh-ink-primary: #f1f3f7;
+  --sh-ink-secondary: #a4acbc;
+  --sh-ink-muted: #6c7588;
+
+  --sh-accent: #e89b48;
+  --sh-accent-strong: #f3b369;
+  --sh-accent-ink: #120e08;
+  --sh-accent-tint: rgba(232, 155, 72, 0.13);
+  --sh-accent-border: rgba(232, 155, 72, 0.34);
+
+  --sh-ok: #38c186;
+  --sh-ok-tint: rgba(56, 193, 134, 0.13);
+  --sh-warn: #e89b48;
+  --sh-warn-tint: rgba(232, 155, 72, 0.14);
+  --sh-danger: #e56b73;
+  --sh-danger-tint: rgba(229, 107, 115, 0.14);
+  --sh-stream: #5cb2f7;
+  --sh-stream-tint: rgba(92, 178, 247, 0.14);
+
+  --sh-header-glass: rgba(13, 15, 20, 0.78);
+}
+
+@theme inline {
+  --color-canvas: var(--sh-canvas);
+  --color-rail: var(--sh-rail);
+  --color-surface: var(--sh-surface);
+  --color-elevated: var(--sh-elevated);
+  --color-well: var(--sh-well);
+
+  --color-border-subtle: var(--sh-border-subtle);
+  --color-border-default: var(--sh-border-default);
+  --color-border-strong: var(--sh-border-strong);
+
+  --color-ink-primary: var(--sh-ink-primary);
+  --color-ink-secondary: var(--sh-ink-secondary);
+  --color-ink-muted: var(--sh-ink-muted);
+
+  --color-accent: var(--sh-accent);
+  --color-accent-strong: var(--sh-accent-strong);
+  --color-accent-ink: var(--sh-accent-ink);
+  --color-accent-tint: var(--sh-accent-tint);
+  --color-accent-border: var(--sh-accent-border);
+
+  --color-ok: var(--sh-ok);
+  --color-ok-tint: var(--sh-ok-tint);
+  --color-warn: var(--sh-warn);
+  --color-warn-tint: var(--sh-warn-tint);
+  --color-danger: var(--sh-danger);
+  --color-danger-tint: var(--sh-danger-tint);
+  --color-stream: var(--sh-stream);
+  --color-stream-tint: var(--sh-stream-tint);
+
+  --color-header-glass: var(--sh-header-glass);
+
+  --font-sans: "Plus Jakarta Sans Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    background-color: var(--sh-canvas);
+    color: var(--sh-ink-primary);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  * {
+    border-color: var(--sh-border-default);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.sh-message-virtual {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 180px;
+}
+
+.sh-prose {
+  font-size: 0.9375rem;
+  line-height: 1.65;
+  color: var(--sh-ink-primary);
+}
+
+.sh-prose > :first-child {
+  margin-top: 0;
+}
+
+.sh-prose > :last-child {
+  margin-bottom: 0;
+}
+
+.sh-prose p {
+  margin-block: 0.65rem;
+}
+
+.sh-prose h1,
+.sh-prose h2,
+.sh-prose h3 {
+  margin-top: 1.15rem;
+  margin-bottom: 0.5rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--sh-ink-primary);
+}
+
+.sh-prose h1 {
+  font-size: 1.25rem;
+}
+
+.sh-prose h2 {
+  font-size: 1.1rem;
+}
+
+.sh-prose h3 {
+  font-size: 1rem;
+}
+
+.sh-prose ul,
+.sh-prose ol {
+  margin-block: 0.6rem;
+  padding-left: 1.35rem;
+}
+
+.sh-prose ul {
+  list-style-type: disc;
+}
+
+.sh-prose ol {
+  list-style-type: decimal;
+}
+
+.sh-prose li {
+  margin-block: 0.25rem;
+}
+
+.sh-prose blockquote {
+  margin-block: 0.75rem;
+  border-left: 2px solid var(--sh-accent);
+  padding-left: 0.85rem;
+  color: var(--sh-ink-secondary);
+}
+
+.sh-prose code {
+  font-family: var(--font-mono);
+  font-size: 0.84em;
+  background-color: var(--sh-well);
+  border: 1px solid var(--sh-border-subtle);
+  border-radius: 0.35rem;
+  padding: 0.1rem 0.35rem;
+}
+
+.sh-prose pre {
+  margin-block: 0.75rem;
+  overflow-x: auto;
+  border-radius: 0.6rem;
+  border: 1px solid var(--sh-border-default);
+  background-color: var(--sh-well);
+  padding: 0.85rem 1rem;
+}
+
+.sh-prose pre code {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 0.82rem;
+}
+
+.sh-prose a {
+  color: var(--sh-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.sh-prose table {
+  width: 100%;
+  margin-block: 0.75rem;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.sh-prose th,
+.sh-prose td {
+  border: 1px solid var(--sh-border-default);
+  padding: 0.45rem 0.65rem;
+  text-align: left;
+}
+
+.sh-prose th {
+  background-color: var(--sh-well);
+  font-weight: 600;
+}
