@@ -1,6 +1,6 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppContainer } from '@/core/container/appContainer';
 import { AppServicesProvider } from '@/core/container/AppServicesContext';
 import type { ExecutionStep } from '@/core/domain/chat';
@@ -30,18 +30,22 @@ function renderWithServices(ui: React.ReactElement) {
   return render(<AppServicesProvider container={container}>{ui}</AppServicesProvider>);
 }
 
-describe('ExecutionTrace smart auto-collapse & folding', () => {
-  it('keeps active shell/thinking expanded while running and auto-collapses on completion', async () => {
+describe('ExecutionTrace collapsed live preview & folding', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('defaults collapsed while streaming, never auto-expands on activity or failure, and opens on Inspect', async () => {
     const user = userEvent.setup();
     const runningSteps: ExecutionStep[] = [
-      { id: 't-1', kind: 'thinking', label: 'Reasoning', detail: 'Analyzing repo...', status: 'running' },
+      { id: 't-1', kind: 'thinking', label: 'Reasoning', detail: 'Analyzing repo...', status: 'completed' },
       {
         id: 's-1',
         kind: 'tool_call',
         label: 'bash',
         toolName: 'bash',
         argsSummary: 'npm test',
-        output: 'PASS line 1\nPASS line 2',
+        output: 'PASS line 1\nPASS line 2\n',
         status: 'running',
       },
       {
@@ -51,27 +55,25 @@ describe('ExecutionTrace smart auto-collapse & folding', () => {
         toolName: 'edit',
         argsSummary: 'src/app.ts',
         diff: '@@ -1 +1 @@\n-old line\n+new line',
-        status: 'completed',
+        status: 'failed',
       },
     ];
 
-    const view = renderWithServices(
-      <ExecutionTrace steps={runningSteps} defaultExpanded isStreaming />,
+    const view = renderWithServices(<ExecutionTrace steps={runningSteps} isStreaming />);
+
+    const traceBtn = screen.getByRole('button', { name: /Agent Trace/i });
+    expect(traceBtn).toHaveAttribute('aria-expanded', 'false');
+    // Collapsed Option B preview surfaces tool + args, latest output line, and persistent failure count
+    expect(screen.getByText('bash · npm test')).toBeInTheDocument();
+    expect(screen.getByText('PASS line 2')).toBeInTheDocument();
+    expect(screen.getByText('1 failed')).toBeInTheDocument();
+    expect(screen.queryByText('Analyzing repo...')).not.toBeInTheDocument();
+    expect(screen.queryByText('PASS line 1')).not.toBeInTheDocument();
+
+    // Between steps (no running step, still streaming) shows recent step cue
+    const betweenSteps: ExecutionStep[] = runningSteps.map((s) =>
+      s.id === 's-1' ? { ...s, status: 'completed' } : s,
     );
-
-    expect(screen.getByText('Analyzing repo...')).toBeInTheDocument();
-    expect(screen.getByText(/PASS line 1/)).toBeInTheDocument();
-    // Finished edit defaults collapsed with +1 / -1 summary
-    expect(screen.getByText('+1')).toBeInTheDocument();
-    expect(screen.getByText('-1')).toBeInTheDocument();
-    expect(screen.queryByText('-old line')).not.toBeInTheDocument();
-
-    // Expand edit diff manually
-    await user.click(screen.getByRole('button', { name: /Show diff/i }));
-    expect(screen.getByText('-old line')).toBeInTheDocument();
-
-    // Finish turn -> trace auto-collapses
-    const completedSteps: ExecutionStep[] = runningSteps.map((s) => ({ ...s, status: 'completed' }));
     view.rerender(
       <AppServicesProvider
         container={{
@@ -86,17 +88,117 @@ describe('ExecutionTrace smart auto-collapse & folding', () => {
           toolRenderers: createDefaultToolTraceRegistry(),
         }}
       >
-        <ExecutionTrace steps={completedSteps} defaultExpanded={false} isStreaming={false} />
+        <ExecutionTrace steps={betweenSteps} isStreaming />
+      </AppServicesProvider>,
+    );
+    expect(traceBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByText('Last: edit · src/app.ts')).toBeInTheDocument();
+
+    // Manual Inspect expands full step details and sticks after turn completion
+    await user.click(traceBtn);
+    expect(traceBtn).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('Show reasoning')).toBeInTheDocument();
+    expect(screen.getByText('+1')).toBeInTheDocument();
+    expect(screen.getByText('-1')).toBeInTheDocument();
+    expect(screen.queryByText('-old line')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Show diff/i }));
+    expect(screen.getByText('-old line')).toBeInTheDocument();
+
+    view.rerender(
+      <AppServicesProvider
+        container={{
+          chatReader: new FakeChatAdapter([]),
+          chatWriter: new FakeChatAdapter([]),
+          chatStream: new FakeChatAdapter([]),
+          modelCatalog: new FakeModelsAdapter(),
+          modelLifecycle: new FakeModelsAdapter(),
+          vramTelemetry: new FakeVramAdapter(),
+          vramControl: new FakeVramAdapter(),
+          registry: new FeatureModuleRegistry(),
+          toolRenderers: createDefaultToolTraceRegistry(),
+        }}
+      >
+        <ExecutionTrace steps={betweenSteps} isStreaming={false} />
+      </AppServicesProvider>,
+    );
+    expect(traceBtn).toHaveAttribute('aria-expanded', 'true');
+
+    // Collapsing once settled hides the live preview sub-row
+    await user.click(traceBtn);
+    expect(traceBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText(/Last:/i)).not.toBeInTheDocument();
+    expect(screen.getByText('1 failed')).toBeInTheDocument();
+  });
+
+  it('tracks latest parallel running step, reasoning tail, and elapsed timer without auto-expanding', () => {
+    vi.useFakeTimers();
+    const parallelSteps: ExecutionStep[] = [
+      {
+        id: 'g-1',
+        kind: 'tool_call',
+        label: 'grep',
+        toolName: 'grep',
+        argsSummary: 'foo in src/',
+        status: 'running',
+      },
+      {
+        id: 't-1',
+        kind: 'thinking',
+        label: 'Reasoning',
+        detail: 'First line\nChecking ExecutionTrace preview state\n',
+        status: 'running',
+      },
+    ];
+
+    const view = renderWithServices(<ExecutionTrace steps={parallelSteps} isStreaming />);
+    expect(screen.getByRole('button', { name: /Agent Trace/i })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByText('Reasoning…')).toBeInTheDocument();
+    expect(screen.getByText('Checking ExecutionTrace preview state')).toBeInTheDocument();
+    expect(screen.getByText('+1 active')).toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(2200);
+    });
+    expect(screen.getByText('2s')).toBeInTheDocument();
+
+    // Switching to a new running step resets the elapsed timer
+    const nextSteps: ExecutionStep[] = [
+      ...parallelSteps.map((s) => ({ ...s, status: 'completed' as const })),
+      {
+        id: 'b-2',
+        kind: 'tool_call',
+        label: 'bash',
+        toolName: 'bash',
+        argsSummary: 'npm run typecheck',
+        status: 'running',
+      },
+    ];
+    view.rerender(
+      <AppServicesProvider
+        container={{
+          chatReader: new FakeChatAdapter([]),
+          chatWriter: new FakeChatAdapter([]),
+          chatStream: new FakeChatAdapter([]),
+          modelCatalog: new FakeModelsAdapter(),
+          modelLifecycle: new FakeModelsAdapter(),
+          vramTelemetry: new FakeVramAdapter(),
+          vramControl: new FakeVramAdapter(),
+          registry: new FeatureModuleRegistry(),
+          toolRenderers: createDefaultToolTraceRegistry(),
+        }}
+      >
+        <ExecutionTrace steps={nextSteps} isStreaming />
       </AppServicesProvider>,
     );
 
-    const traceBtn = screen.getByRole('button', { name: /Agent Trace/i });
-    expect(traceBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByText('bash · npm run typecheck')).toBeInTheDocument();
+    expect(screen.queryByText('2s')).not.toBeInTheDocument();
 
-    // Re-opening shows shell & reasoning auto-collapsed into compact previews
-    await user.click(traceBtn);
-    expect(screen.getByRole('button', { name: /Show output \(2 lines\)/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Show reasoning/i })).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(65_000);
+    });
+    expect(screen.getByText('1m 5s')).toBeInTheDocument();
   });
 
   it('folds earlier completed steps behind a one-click toggle while keeping running steps visible', async () => {

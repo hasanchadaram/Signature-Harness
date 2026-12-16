@@ -12,6 +12,7 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useToolTraceRegistry } from '@/core/container/AppServicesContext';
 import type { ToolTraceRendererRegistry } from '@/core/extensions/toolTraceRegistry';
 import type { ExecutionStep, StepKind, StepStatus } from '@/core/domain/chat';
+import { formatElapsedSeconds, summarizeTraceState } from '@/features/chat/utils/tracePreview';
 import { cn } from '@/shared/utils/cn';
 import { formatDuration } from '@/shared/utils/format';
 
@@ -132,6 +133,25 @@ const TraceStepItem = memo(function TraceStepItem({
   );
 });
 
+function useActiveStepElapsedSeconds(activeStepId: string | undefined): number {
+  const [state, setState] = useState<{ stepId: string; seconds: number } | null>(null);
+
+  useEffect(() => {
+    if (!activeStepId) return;
+    const startedAt = Date.now();
+    const timer = window.setInterval(() => {
+      setState({
+        stepId: activeStepId,
+        seconds: Math.floor((Date.now() - startedAt) / 1000),
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [activeStepId]);
+
+  if (!activeStepId || !state || state.stepId !== activeStepId) return 0;
+  return state.seconds;
+}
+
 export const ExecutionTrace = memo(function ExecutionTrace({
   steps,
   defaultExpanded = false,
@@ -141,28 +161,13 @@ export const ExecutionTrace = memo(function ExecutionTrace({
   className = 'mb-3',
 }: ExecutionTraceProps) {
   const registry = useToolTraceRegistry();
-  const runningStep = useMemo(() => steps.find((s) => s.status === 'running'), [steps]);
-  const failedCount = useMemo(
-    () => steps.reduce((sum, s) => sum + (s.status === 'failed' ? 1 : 0), 0),
-    [steps],
+  const { hasRunning, latestRunningId, failedCount, preview } = useMemo(
+    () => summarizeTraceState(steps, isStreaming),
+    [steps, isStreaming],
   );
-  const hasRunning = runningStep !== undefined;
-  const isActive = Boolean(isStreaming || hasRunning);
-
-  const userToggledRef = useRef(false);
-  const prevActiveRef = useRef(isActive);
-  const [expanded, setExpanded] = useState(Boolean(defaultExpanded || isActive));
+  const elapsedSec = useActiveStepElapsedSeconds(latestRunningId);
+  const [expanded, setExpanded] = useState(Boolean(defaultExpanded));
   const [showAllSteps, setShowAllSteps] = useState(false);
-
-  useEffect(() => {
-    const wasActive = prevActiveRef.current;
-    if (wasActive && !isActive && !userToggledRef.current && !suppressAutoCollapse) {
-      setExpanded(false);
-    } else if (!wasActive && isActive && !userToggledRef.current) {
-      setExpanded(true);
-    }
-    prevActiveRef.current = isActive;
-  }, [isActive, suppressAutoCollapse]);
 
   const { visibleSteps, hiddenCount, hiddenFailedCount } = useMemo(() => {
     if (steps.length <= FOLD_THRESHOLD || showAllSteps) {
@@ -195,42 +200,63 @@ export const ExecutionTrace = memo(function ExecutionTrace({
     <div className={cn('rounded-xl border border-border-subtle bg-well/80 overflow-hidden', className)}>
       <button
         type="button"
-        onClick={() => {
-          userToggledRef.current = true;
-          setExpanded((prev) => !prev);
-        }}
+        onClick={() => setExpanded((prev) => !prev)}
         aria-expanded={expanded}
-        className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs text-ink-secondary hover:bg-elevated/50 transition-colors cursor-pointer"
+        className="flex w-full flex-col gap-1.5 px-3 py-2 text-left text-xs text-ink-secondary hover:bg-elevated/50 transition-colors cursor-pointer"
       >
-        <span className="flex min-w-0 items-center gap-2 font-mono text-[11px]">
-          {hasRunning ? (
-            <LoaderCircle className="h-3.5 w-3.5 shrink-0 animate-spin text-stream" />
-          ) : expanded ? (
-            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
-          ) : (
-            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
-          )}
-          <span>Agent Trace</span>
-          {isContinuation && (
-            <span className="text-ink-muted">· continued</span>
-          )}
-          <span className="text-ink-muted tabular-nums">
-            · {steps.length} {steps.length === 1 ? 'step' : 'steps'}
+        <div className="flex w-full items-center justify-between gap-2">
+          <span className="flex min-w-0 items-center gap-2 font-mono text-[11px]">
+            {hasRunning ? (
+              <LoaderCircle className="h-3.5 w-3.5 shrink-0 animate-spin text-stream" />
+            ) : expanded ? (
+              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
+            ) : (
+              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
+            )}
+            <span className="shrink-0">Agent Trace</span>
+            {isContinuation && <span className="shrink-0 text-ink-muted">· continued</span>}
+            <span className="shrink-0 text-ink-muted tabular-nums">
+              · {steps.length} {steps.length === 1 ? 'step' : 'steps'}
+            </span>
+            {failedCount > 0 && (
+              <span className="shrink-0 rounded-md bg-danger-tint px-1.5 py-0.5 text-[10px] tabular-nums text-danger">
+                {failedCount} failed
+              </span>
+            )}
           </span>
-          {runningStep && (
-            <span className="truncate rounded-md bg-stream-tint px-1.5 py-0.5 text-[10px] text-stream">
-              Running {runningStep.label}…
-            </span>
-          )}
-          {!runningStep && failedCount > 0 && (
-            <span className="rounded-md bg-danger-tint px-1.5 py-0.5 text-[10px] tabular-nums text-danger">
-              {failedCount} failed
-            </span>
-          )}
-        </span>
-        <span className="shrink-0 font-mono text-[11px] text-ink-muted">
-          {expanded ? 'Hide' : 'Inspect'}
-        </span>
+          <span className="shrink-0 font-mono text-[11px] text-ink-muted">
+            {expanded ? 'Hide' : 'Inspect'}
+          </span>
+        </div>
+
+        {!expanded && preview && (
+          <div className="w-full space-y-0.5 border-t border-border-subtle pt-1.5 pl-5">
+            <div className="flex items-center justify-between gap-2 font-mono text-[11px]">
+              <span
+                className={cn(
+                  'flex min-w-0 items-center gap-1.5',
+                  preview.mode === 'running' ? 'text-stream' : 'text-ink-muted',
+                )}
+              >
+                <span className="shrink-0 text-accent">{stepIcon(preview.step.kind)}</span>
+                <span className="truncate">{preview.headline}</span>
+              </span>
+              {(preview.extraRunningCount > 0 || (preview.mode === 'running' && elapsedSec >= 1)) && (
+                <span className="flex shrink-0 items-center gap-2 text-[10px] tabular-nums text-ink-muted">
+                  {preview.extraRunningCount > 0 && (
+                    <span className="text-ink-secondary">+{preview.extraRunningCount} active</span>
+                  )}
+                  {preview.mode === 'running' && elapsedSec >= 1 && (
+                    <span>{formatElapsedSeconds(elapsedSec)}</span>
+                  )}
+                </span>
+              )}
+            </div>
+            {preview.tailLine && (
+              <p className="truncate font-mono text-[11px] text-ink-muted">{preview.tailLine}</p>
+            )}
+          </div>
+        )}
       </button>
 
       {expanded && (

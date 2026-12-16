@@ -108,13 +108,11 @@ const MessageItem = memo(function MessageItem({
               const isLastBlock = idx === blocks.length - 1;
               const isContinuation = traceSeen > 0;
               traceSeen += 1;
-              const hasRunningStep = block.steps.some((s) => s.status === 'running');
               const isBlockStreaming = isStreaming && isLastBlock;
               return (
                 <ExecutionTrace
                   key={block.id}
                   steps={block.steps}
-                  defaultExpanded={isBlockStreaming || hasRunningStep}
                   isStreaming={isBlockStreaming}
                   isContinuation={isContinuation}
                   suppressAutoCollapse={suppressAutoCollapse}

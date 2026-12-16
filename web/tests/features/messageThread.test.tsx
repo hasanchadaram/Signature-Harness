@@ -121,4 +121,47 @@ describe('MessageThread interleaved blocks', () => {
       traceBtn.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
+
+  it('keeps streaming trace blocks collapsed by default while displaying live tool summary and failures', () => {
+    const streamingMessages: ChatMessage[] = [
+      {
+        id: 'm-stream',
+        role: 'assistant',
+        status: 'streaming',
+        content: '',
+        createdAt: '2026-12-15T10:01:00Z',
+        blocks: [
+          {
+            id: 'trace-live',
+            type: 'trace',
+            steps: [
+              {
+                id: 'tc-fail',
+                kind: 'tool_call',
+                label: 'bash',
+                toolName: 'bash',
+                argsSummary: 'npm test',
+                status: 'failed',
+              },
+              {
+                id: 'tc-live',
+                kind: 'tool_call',
+                label: 'read',
+                toolName: 'read',
+                argsSummary: 'src/ExecutionTrace.tsx',
+                status: 'running',
+              },
+            ],
+          },
+        ],
+      },
+    ];
+
+    renderThread(streamingMessages);
+
+    const traceBtn = screen.getByRole('button', { name: /Agent Trace/i });
+    expect(traceBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByText('read · src/ExecutionTrace.tsx')).toBeInTheDocument();
+    expect(screen.getByText('1 failed')).toBeInTheDocument();
+  });
 });
