@@ -27,11 +27,18 @@ export function VramStatusPill() {
         type="button"
         onClick={() => setOpen(true)}
         aria-label="Inspect VRAM and loaded models"
-        className="inline-flex min-h-9 items-center gap-2 rounded-full border border-border-default bg-surface/90 px-3 py-1.5 text-xs text-ink-primary hover:border-accent-border hover:bg-elevated transition-colors cursor-pointer"
+        className="inline-flex min-h-9 shrink-0 items-center gap-1.5 sm:gap-2 whitespace-nowrap rounded-full border border-border-default bg-surface/90 px-2.5 sm:px-3 py-1.5 text-xs text-ink-primary hover:border-accent-border hover:bg-elevated transition-colors cursor-pointer"
       >
         <Cpu className="h-3.5 w-3.5 text-accent shrink-0" />
-        <span className="font-mono text-[11px] tabular-nums">
-          {device ? `${formatVram(occupiedMib)} / ${formatVram(device.totalMib)}` : 'VRAM —'}
+        <span className="font-mono text-[11px] tabular-nums whitespace-nowrap">
+          {device ? (
+            <>
+              {formatVram(occupiedMib)}
+              <span className="hidden sm:inline"> / {formatVram(device.totalMib)}</span>
+            </>
+          ) : (
+            'VRAM —'
+          )}
         </span>
         <span
           aria-hidden="true"

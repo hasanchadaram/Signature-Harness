@@ -124,8 +124,8 @@ export function BuildManagerCard({
                 className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-subtle bg-well/60 px-3.5 py-2.5"
               >
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-semibold text-ink-primary">{build.name}</span>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="text-xs font-semibold text-ink-primary break-words">{build.name}</span>
                     <Badge tone="neutral">{build.runtimeType}</Badge>
                     {isActive && (
                       <Badge tone="ok" dot>

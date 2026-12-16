@@ -28,9 +28,9 @@ export function SlashCommandMenu({ query, commands, onSelect }: SlashCommandMenu
           type="button"
           role="option"
           onClick={() => onSelect(cmd.name)}
-          className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-elevated transition-colors cursor-pointer"
+          className="flex w-full items-start sm:items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-elevated transition-colors cursor-pointer"
         >
-          <span className="min-w-0 flex-1">
+          <span className="min-w-0 flex-1 line-clamp-2 sm:line-clamp-none">
             <span className="font-mono font-semibold text-accent">/{cmd.name}</span>
             {cmd.description && (
               <span className="ml-2 text-ink-secondary">{cmd.description}</span>

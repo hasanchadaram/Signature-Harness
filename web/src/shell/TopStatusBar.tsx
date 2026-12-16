@@ -22,12 +22,12 @@ export function TopStatusBar({
   const headerSlots = registry.getHeaderSlots();
 
   return (
-    <header className="sticky top-0 z-20 flex h-[52px] shrink-0 items-center justify-between gap-3 border-b border-border-subtle bg-header-glass backdrop-blur-md px-3 sm:px-5">
-      <div className="flex min-w-0 items-center gap-2">
+    <header className="sticky top-0 z-20 flex h-[52px] shrink-0 items-center justify-between gap-2 sm:gap-3 border-b border-border-subtle bg-header-glass backdrop-blur-md px-2.5 sm:px-5">
+      <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
         <IconButton
           label="Open navigation"
           onClick={onToggleMobileRail}
-          className="md:hidden"
+          className="md:hidden shrink-0"
         >
           <Menu className="h-4 w-4" />
         </IconButton>
@@ -35,7 +35,7 @@ export function TopStatusBar({
         <IconButton
           label="Toggle sidebar"
           onClick={onToggleDesktopRail}
-          className="hidden md:inline-flex"
+          className="hidden md:inline-flex shrink-0"
         >
           <PanelLeft className="h-4 w-4" />
         </IconButton>
@@ -45,7 +45,7 @@ export function TopStatusBar({
         </h1>
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
         {headerSlots.map((slot) => (
           <Fragment key={slot.id}>{slot.render({ activeRoute, navigate: onNavigate })}</Fragment>
         ))}

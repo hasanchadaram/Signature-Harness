@@ -99,6 +99,7 @@
   font-size: 0.9375rem;
   line-height: 1.65;
   color: var(--sh-ink-primary);
+  overflow-wrap: anywhere;
 }
 
 .sh-prose > :first-child {
@@ -192,7 +193,10 @@
 }
 
 .sh-prose table {
+  display: block;
   width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
   margin-block: 0.75rem;
   border-collapse: collapse;
   font-size: 0.85rem;

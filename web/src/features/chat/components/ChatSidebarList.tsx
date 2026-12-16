@@ -164,17 +164,17 @@ export function ChatSidebarList({ activeRoute, onNavigate }: ChatSidebarListProp
                         type="button"
                         aria-label={`Rename ${chat.title}`}
                         onClick={() => startRename(chat)}
-                        className="p-1.5 rounded-lg text-ink-muted hover:text-ink-primary hover:bg-elevated cursor-pointer"
+                        className="inline-flex min-h-9 min-w-9 sm:min-h-0 sm:min-w-0 items-center justify-center p-2 sm:p-1.5 rounded-lg text-ink-muted hover:text-ink-primary hover:bg-elevated cursor-pointer"
                       >
-                        <Pencil className="h-3 w-3" />
+                        <Pencil className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                       </button>
                       <button
                         type="button"
                         aria-label={`Delete ${chat.title}`}
                         onClick={() => setDeleteTarget(chat)}
-                        className="p-1.5 rounded-lg text-ink-muted hover:text-danger hover:bg-danger-tint cursor-pointer"
+                        className="inline-flex min-h-9 min-w-9 sm:min-h-0 sm:min-w-0 items-center justify-center p-2 sm:p-1.5 rounded-lg text-ink-muted hover:text-danger hover:bg-danger-tint cursor-pointer"
                       >
-                        <Trash2 className="h-3 w-3" />
+                        <Trash2 className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                       </button>
                     </div>
                   </div>

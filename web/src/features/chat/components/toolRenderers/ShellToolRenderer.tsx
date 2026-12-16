@@ -35,7 +35,7 @@ export const ShellToolRenderer = memo(function ShellToolRenderer({ step }: { ste
   return (
     <div className="mt-1 space-y-1.5">
       {step.argsSummary && (
-        <div className="rounded-lg border border-border-subtle bg-well px-2.5 py-1.5 font-mono text-[11px] text-ink-primary overflow-x-auto">
+        <div className="rounded-lg border border-border-subtle bg-well px-2.5 py-1.5 font-mono text-[11px] text-ink-primary overflow-x-auto [overflow-wrap:anywhere]">
           <span className="text-accent select-none">$ </span>
           {step.argsSummary}
         </div>

@@ -68,9 +68,9 @@ export const ChatControlBar = memo(function ChatControlBar({
       aria-label="Coding session controls"
       className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-rail/60 px-3 sm:px-5 py-2"
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <div className="flex min-w-0 flex-1 sm:flex-initial flex-wrap items-center gap-2">
         {editing ? (
-          <div className="flex items-center gap-1 rounded-lg border border-accent-border bg-well px-2 py-1">
+          <div className="flex w-full sm:w-auto items-center gap-1 rounded-lg border border-accent-border bg-well px-2 py-1">
             <FolderOpen className="h-3.5 w-3.5 text-accent shrink-0" />
             <input
               type="text"
@@ -87,14 +87,14 @@ export const ChatControlBar = memo(function ChatControlBar({
                   setDraft(workspacePath);
                 }
               }}
-              className="w-56 sm:w-80 bg-transparent font-mono text-xs text-ink-primary outline-none"
+              className="min-w-0 flex-1 sm:w-80 bg-transparent font-mono text-xs text-ink-primary outline-none"
             />
             <button
               type="button"
               aria-label="Save workspace directory"
               disabled={saving}
               onClick={() => void saveWorkspace()}
-              className="p-1 text-ok hover:bg-elevated rounded cursor-pointer"
+              className="p-1.5 sm:p-1 text-ok hover:bg-elevated rounded cursor-pointer"
             >
               <Check className="h-3.5 w-3.5" />
             </button>
@@ -105,7 +105,7 @@ export const ChatControlBar = memo(function ChatControlBar({
                 setEditing(false);
                 setDraft(workspacePath);
               }}
-              className="p-1 text-ink-muted hover:bg-elevated rounded cursor-pointer"
+              className="p-1.5 sm:p-1 text-ink-muted hover:bg-elevated rounded cursor-pointer"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -119,16 +119,16 @@ export const ChatControlBar = memo(function ChatControlBar({
               setDraft(workspacePath);
               setEditing(true);
             }}
-            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-border-default bg-surface px-2.5 py-1 text-xs text-ink-primary hover:border-accent-border hover:bg-elevated transition-colors cursor-pointer disabled:opacity-50"
+            className="inline-flex min-h-9 sm:min-h-8 items-center gap-1.5 rounded-lg border border-border-default bg-surface px-2.5 py-1 text-xs text-ink-primary hover:border-accent-border hover:bg-elevated transition-colors cursor-pointer disabled:opacity-50"
           >
             <FolderOpen className="h-3.5 w-3.5 text-accent shrink-0" />
-            <span className="font-mono text-[11px] truncate max-w-[200px]">
+            <span className="font-mono text-[11px] truncate max-w-[180px] sm:max-w-[200px]">
               {workspacePath ? shortFolder(workspacePath) : 'Default workspace'}
             </span>
           </button>
         )}
 
-        <label className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-border-default bg-surface px-2.5 py-1 text-xs text-ink-secondary">
+        <label className="inline-flex min-h-9 sm:min-h-8 items-center gap-1.5 rounded-lg border border-border-default bg-surface px-2.5 py-1 text-xs text-ink-secondary">
           <Brain className="h-3.5 w-3.5 text-accent shrink-0" />
           <select
             aria-label="Thinking level"
