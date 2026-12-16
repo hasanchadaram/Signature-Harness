@@ -9,7 +9,7 @@
 
 ## Targeted Test Commands
 
-Run from `C:\AI\Signature-Harness-1.0.0`:
+Run from `C:\AI\Signature-Harness`:
 
 - **Dependency-graph targeting (`test:related`):** Runs only test files whose static import graph touches the modified source file(s):
   ```powershell
@@ -38,7 +38,7 @@ Run from `C:\AI\Signature-Harness-1.0.0`:
 - **Tier 2 — Contract & Boundary (shared-layer edits):**
   - When touching `packages/contracts/`, `core/`, `shared/`, `shell/`, or `transport/`, run `npm run typecheck` and impacted contract + module/feature suites (or `test:changed`).
 - **Tier 3 — Full Suite & Build (milestones):**
-  - Run `npm run typecheck`, `npm run test`, and `npm run build` from `C:\AI\Signature-Harness-1.0.0` at milestone completion or before final sign-off.
+  - Run `npm run typecheck`, `npm run test`, and `npm run build` from `C:\AI\Signature-Harness` at milestone completion or before final sign-off.
 
 ## Reporting
 - Always report the exact commands executed, their pass/fail scope, and anything that remains unverified.

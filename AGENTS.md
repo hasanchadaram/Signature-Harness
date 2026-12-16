@@ -1,7 +1,7 @@
 # Development rules
 
 ## Core Invariants
-- Inspect the codebase first; never follow requests blindly. On non-trivial ambiguity or architectural tradeoffs, interview one question at a time via `ask_question` with a recommendation.
+- Inspect the codebase first; never follow requests blindly. On non-trivial ambiguity or architectural tradeoffs, interview one question at a time via `ask_question` through /grill-with-doc skill with a recommendation.
 - **Design before coding:** Before writing code, read the nearest similar module and follow its patterns; check whether the capability already exists somewhere (reuse or extract shared logic rather than duplicating). Propose features or refactors only after verifying current behavior in the code. If you deviate, say why.
 - **Sanity-check results before reporting:** Validate telemetry, benchmark, and load-time numbers against earlier runs and hardware expectations (run-to-run spread, size-vs-speed plausibility); report anything odd with its suspected cause rather than a clean number.
 - **Don't write tools nobody asked for:** No speculative helper scripts, utilities, or drive-by refactors beyond the requested scope.

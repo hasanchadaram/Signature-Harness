@@ -1,4 +1,4 @@
-# Signature Harness 1.0.0 Design System
+# Signature Harness 0.1.0 Design System
 
 > **Deep Slate Studio** — A crisp, dark-first, mobile-first local coding and model-orchestration workbench in Deep Slate & Graphite paired with a warm Amber/Copper telemetry accent.
 
